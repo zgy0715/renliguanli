@@ -93,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { ChatLineRound, Delete, MagicStick, RefreshLeft } from '@element-plus/icons-vue'
 import BaseChart from '@/components/BaseChart.vue'
 import { assistantApi } from '@/api'

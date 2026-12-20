@@ -153,3 +153,14 @@ export const STATUS_TEXT: Record<string, string> = {
   LEAVE: '请假',
   FIELD: '外勤',
 }
+
+export interface PayslipData {
+  employee: { name: string; employeeNo: string; department: string; position: string }
+  record: {
+    status: string
+    baseSalary: number; positionSalary: number; performanceSalary: number
+    allowance: number; overtimePay: number; bonus: number; grossAmount: number
+    socialPension: number; socialMedical: number; socialUnemployment: number
+    housingFund: number; tax: number; deduction: number; deductionTotal: number; netAmount: number
+  }
+}

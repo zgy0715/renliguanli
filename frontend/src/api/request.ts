@@ -34,10 +34,13 @@ request.interceptors.response.use(
   },
   (error) => {
     const status = error?.response?.status
-    if (status === 401) {
+    const isLogin = String(error?.config?.url || '').includes('/auth/login')
+    if (status === 401 && !isLogin) {
       localStorage.removeItem('hrms-token')
       ElMessage.error('登录已过期，请重新登录')
       window.location.href = '/login'
+    } else if (status === 401) {
+      ElMessage.error(error?.response?.data?.message || '用户名或密码错误')
     } else if (status === 403) {
       ElMessage.error('无权限访问该操作')
     } else {

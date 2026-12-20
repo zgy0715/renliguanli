@@ -18,6 +18,7 @@ const props = withDefaults(
 const chartRef = ref<HTMLElement>()
 const appStore = useAppStore()
 let chart: echarts.ECharts | null = null
+let observer: ResizeObserver | null = null
 
 function render() {
   if (!chartRef.value) return
@@ -50,11 +51,12 @@ watch(
 
 onMounted(() => {
   render()
-  window.addEventListener('resize', handleResize)
+  observer = new ResizeObserver(handleResize)
+  if (chartRef.value) observer.observe(chartRef.value)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  observer?.disconnect()
   chart?.dispose()
   chart = null
 })

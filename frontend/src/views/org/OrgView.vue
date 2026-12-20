@@ -3,13 +3,13 @@
     <div class="page-header">
       <div>
         <h2 class="page-title">组织架构</h2>
-        <p class="page-subtitle">集团总部 · 四大中心 · 十七部门 · 编制清晰</p>
+        <p class="page-subtitle">组织层级与在职成员 · 岗位双通道</p>
       </div>
     </div>
 
     <el-row :gutter="16">
       <!-- 组织架构树 -->
-      <el-col :span="14">
+      <el-col :xs="24" :sm="24" :lg="14">
         <div class="hrms-card">
           <div class="card-title-row">
             <span class="card-title">组织架构树</span>
@@ -42,7 +42,7 @@
       </el-col>
 
       <!-- 岗位体系 -->
-      <el-col :span="10">
+      <el-col :xs="24" :sm="24" :lg="10">
         <div class="hrms-card">
           <div class="card-title-row">
             <span class="card-title">岗位体系</span>

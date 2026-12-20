@@ -8,25 +8,25 @@
     </div>
 
     <el-row :gutter="16" class="mb-16">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">课程总数</div>
           <div class="mini-kpi-value">{{ courses.length }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">累计学习人次</div>
           <div class="mini-kpi-value">{{ totalLearners }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">课程平均评分</div>
           <div class="mini-kpi-value accent-green">{{ avgRating }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">完成率</div>
           <div class="mini-kpi-value accent-orange">{{ doneRate }}%</div>
@@ -35,7 +35,7 @@
     </el-row>
 
     <el-row :gutter="16">
-      <el-col :span="14">
+      <el-col :xs="24" :sm="24" :lg="14">
         <div class="hrms-card">
           <div class="card-title-row">
             <span class="card-title">课程库</span>
@@ -73,7 +73,7 @@
         </div>
       </el-col>
 
-      <el-col :span="10">
+      <el-col :xs="24" :sm="24" :lg="10">
         <div class="hrms-card mb-16">
           <div class="card-title-row"><span class="card-title">课程分类分布</span></div>
           <BaseChart :option="categoryOption" height="240px" />

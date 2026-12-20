@@ -11,22 +11,24 @@
         <el-button-group>
           <el-button v-if="isCompanyView" size="small" type="primary" plain @click="go('/personnel/employees')">员工档案</el-button>
           <el-button v-if="isCompanyView" size="small" type="primary" plain @click="go('/attendance')">考勤排班</el-button>
-          <el-button v-if="isCompanyView" size="small" type="primary" plain @click="go('/payroll')">薪酬核算</el-button>
+          <el-button v-if="canReadPayroll" size="small" type="primary" plain @click="go('/payroll')">薪酬核算</el-button>
           <el-button size="small" type="primary" plain @click="go('/assistant')">智能助手</el-button>
         </el-button-group>
       </div>
     </div>
 
+    <div class="layout-tools"><el-button text size="small" @click="restoreLayout">恢复默认布局</el-button></div>
+
     <!-- KPI 行 -->
     <el-row :gutter="16" class="mb-16">
-      <el-col :span="4" v-for="kpi in kpis" :key="kpi.label">
+      <el-col :xs="12" :sm="8" :lg="4" v-for="kpi in kpis" :key="kpi.label">
         <KpiCard :label="kpi.label" :value="kpi.value" :unit="kpi.unit" :icon="kpi.icon" :accent="kpi.accent" />
       </el-col>
     </el-row>
 
     <!-- 可拖拽组件区 -->
     <el-row :gutter="16" class="widget-grid">
-      <el-col :span="w.span" v-for="(w, i) in widgets" :key="w.key">
+      <el-col :xs="24" :md="24" :lg="w.span" v-for="(w, i) in widgets" :key="w.key">
         <div
           class="hrms-card widget-card"
           :draggable="true"
@@ -112,6 +114,7 @@ import KpiCard from '@/components/KpiCard.vue'
 import BaseChart from '@/components/BaseChart.vue'
 import { useAuthStore } from '@/stores/auth'
 import { dashboardApi, selfServiceApi } from '@/api'
+import { attendanceStats } from '@/utils/attendance'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -129,6 +132,7 @@ const annVisible = ref(false)
 const currentAnn = ref<any>(null)
 
 const role = computed(() => authStore.user?.role || 'EMPLOYEE')
+const canReadPayroll = computed(() => ['ADMIN', 'HR'].includes(role.value))
 const isCompanyView = computed(() => ['ADMIN', 'HR', 'MANAGER'].includes(role.value))
 
 const todayText = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
@@ -147,16 +151,14 @@ const greetingSub = computed(() => {
   if (role.value === 'ADMIN') return '整体经营数据平稳，请关注今日待办与人才动态。'
   if (role.value === 'HR') return `系统为您汇总了 ${todos.value.length} 条待办，先处理高优事项。`
   if (role.value === 'MANAGER') return '今日团队出勤平稳，可随时查看部门人力数据。'
-  const total = myAtt.value.length
+  const total = attendanceStats(myAtt.value).present
   const abnormal = myAtt.value.filter((r) => r.status === 'LATE' || r.status === 'EARLY' || r.status === 'ABSENT').length
   return `本月出勤 ${total} 天，其中异常 ${abnormal} 天，注意保重身体。`
 })
 
 const kpis = computed(() => {
   if (!isCompanyView.value) {
-    const total = myAtt.value.length
-    const normal = myAtt.value.filter((r) => r.status === 'NORMAL').length
-    const rate = total ? Math.round((normal / total) * 100) : 100
+    const { present: total, rate } = attendanceStats(myAtt.value)
     return [
       { label: '本月出勤', value: total, unit: '天', icon: Calendar, accent: '#2f6bf0' },
       { label: '出勤率', value: rate, unit: '%', icon: CircleCheck, accent: '#23c17f' },
@@ -193,31 +195,31 @@ let dragIndex = -1
 function defaultWidgets() {
   return isCompanyView.value
     ? DEFAULT_WIDGETS
-    : DEFAULT_WIDGETS.filter((w) => w.key !== 'payroll' && w.key !== 'headcount')
+    : DEFAULT_WIDGETS.filter((w) => w.key !== 'payroll' && w.key !== 'headcount').map(w => ({ ...w, span: 12 }))
 }
 
+function layoutKey() { return `hrms-widget-order:${authStore.user?.id}` }
+
 function loadWidgetOrder() {
-  const saved = localStorage.getItem('hrms-widget-order')
-  if (saved) {
-    try {
-      const order = JSON.parse(saved)
-      const defs = defaultWidgets()
-      widgets.value = defs.filter((w) => order.includes(w.key))
-      if (widgets.value.length < defs.length) {
-        defs.forEach((w) => {
-          if (!order.includes(w.key)) widgets.value.push(w)
-        })
-      }
+  const defs = defaultWidgets()
+  try {
+    const order: unknown = JSON.parse(localStorage.getItem(layoutKey()) || 'null')
+    if (Array.isArray(order)) {
+      widgets.value = [...new Set(order)].map(key => defs.find(w => w.key === key)).filter(Boolean)
       return
-    } catch {
-      /* ignore */
     }
-  }
-  widgets.value = [...defaultWidgets()]
+  } catch { /* A malformed saved preference falls back to the default. */ }
+  widgets.value = [...defs]
 }
 
 function persistOrder() {
-  localStorage.setItem('hrms-widget-order', JSON.stringify(widgets.value.map((w) => w.key)))
+  localStorage.setItem(layoutKey(), JSON.stringify(widgets.value.map(w => w.key)))
+}
+
+function restoreLayout() {
+  widgets.value = [...defaultWidgets()]
+  persistOrder()
+  ElMessage.success('已恢复默认布局')
 }
 
 function dragStart(i: number) {
@@ -238,9 +240,7 @@ function handleWidgetCmd(cmd: string, w: any) {
     persistOrder()
     ElMessage.success('已隐藏，可在布局菜单中恢复')
   } else if (cmd === 'restore') {
-    widgets.value = [...defaultWidgets()]
-    persistOrder()
-    ElMessage.success('已恢复默认布局')
+    restoreLayout()
   } else if (cmd === 'move-left' || cmd === 'move-right') {
     const i = widgets.value.findIndex((x) => x.key === w.key)
     const j = cmd === 'move-left' ? i - 1 : i + 1
@@ -557,5 +557,15 @@ onMounted(() => {
   margin-top: 16px;
   font-size: 12px;
   color: var(--hrms-text-3);
+}
+.layout-tools { display: flex; justify-content: flex-end; margin: -8px 0 8px; }
+@media (max-width: 767px) {
+  .welcome-banner { flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; }
+  .welcome-greet { font-size: 20px; }
+  .welcome-right { width: 100%; }
+  .welcome-date { text-align: left; }
+  .welcome-right :deep(.el-button-group) { display: flex; flex-wrap: wrap; gap: 6px; }
+  .welcome-right :deep(.el-button) { background: rgba(0, 0, 0, .12); border-radius: 6px; }
+  .ann-time { display: none; }
 }
 </style>

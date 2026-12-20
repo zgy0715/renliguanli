@@ -20,9 +20,6 @@
                 <el-tag size="small" :type="roleType(row.role)" effect="light">{{ roleText(row.role) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="password" label="密码" width="90">
-              <template #default="{ row }"><span class="pwd-mask">{{ row.password }}</span></template>
-            </el-table-column>
             <el-table-column label="状态" width="90" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>

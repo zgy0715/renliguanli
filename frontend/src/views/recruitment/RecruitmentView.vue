@@ -9,7 +9,7 @@
 
     <!-- 需求列表 -->
     <el-row :gutter="16" class="mb-16">
-      <el-col :span="6" v-for="job in jobs" :key="job.id">
+      <el-col :xs="12" :sm="8" :lg="6" v-for="job in jobs" :key="job.id">
         <div class="hrms-card job-card">
           <div class="job-head">
             <span class="job-title">{{ job.title }}</span>
@@ -54,8 +54,8 @@
               <el-rate :model-value="Math.round((c.resumeScore || 0) / 20)" :max="5" disabled size="small" />
             </div>
             <div class="cand-meta">{{ c.education }} · {{ c.workYears }}年经验 · {{ c.channel }}</div>
-            <div class="cand-actions">
-              <el-button v-for="a in nextActions[col.status] || []" :key="a.status" link size="small" :type="a.type" @click.stop="moveCandidate(c, a.status)">
+            <div v-if="canWrite" class="cand-actions">
+              <el-button v-for="a in nextActions[col.status] || []" :key="a.status" link size="small" :type="a.type" :disabled="moving.has(c.id)" @click.stop="moveCandidate(c, a.status)">
                 {{ a.label }}
               </el-button>
             </div>
@@ -93,7 +93,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { ButtonProps } from 'element-plus'
 import { recruitmentApi } from '@/api'
+import { useAuthStore } from '@/stores/auth'
+const authStore = useAuthStore()
+const canWrite = computed(() => ['ADMIN', 'HR'].includes(authStore.user?.role || ''))
+const moving = ref(new Set<number>())
 
 const jobs = ref<any[]>([])
 const candidates = ref<any[]>([])
@@ -112,7 +117,7 @@ const kanbanColumns = [
   { status: '淘汰', label: '已淘汰' },
 ]
 
-const nextActions: Record<string, { status: string; label: string; type: string }[]> = {
+const nextActions: Record<string, { status: string; label: string; type: ButtonProps['type'] }[]> = {
   简历筛选: [
     { status: '初试', label: '进入初试', type: 'primary' },
     { status: '淘汰', label: '淘汰', type: 'danger' },
@@ -158,9 +163,14 @@ function selectCandidate(c: any) {
   detailVisible.value = true
 }
 async function moveCandidate(c: any, status: string) {
-  await recruitmentApi.updateStatus(c.id, status)
-  c.status = status
-  ElMessage.success(`已推进至「${status}」`)
+  if (moving.value.has(c.id)) return
+  moving.value.add(c.id)
+  try {
+    await recruitmentApi.updateStatus(c.id, status)
+    c.status = status
+    ElMessage.success(`已推进至「${status}」`)
+  } catch { /* Keep the current stage when the request fails. */ }
+  finally { moving.value.delete(c.id) }
 }
 async function loadCandidates() {
   candidates.value = await recruitmentApi.candidates({ channel: channelFilter.value || undefined })
@@ -348,5 +358,9 @@ onMounted(async () => {
   font-size: 13px;
   color: var(--hrms-text-3);
   margin-top: 4px;
+}
+@media (max-width: 767px) {
+  .card-title-row { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .card-title-row :deep(.el-radio-group) { display: flex; flex-wrap: wrap; gap: 4px; }
 }
 </style>

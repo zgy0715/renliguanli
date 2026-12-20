@@ -1,6 +1,6 @@
 // 智能助手 API 意图回归（Node fetch，UTF-8 中文，绕开 Git Bash GBK 污染）
 // 用法：node scripts/verify-assistant-api.mjs
-const BASE = 'http://localhost:8080/api'
+const BASE = process.env.HRMS_API_URL || 'http://127.0.0.1:3000/api'
 
 async function login(username) {
   const r = await fetch(`${BASE}/auth/login`, {

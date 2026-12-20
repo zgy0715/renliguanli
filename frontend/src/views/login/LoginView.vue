@@ -98,6 +98,7 @@ const demoAccounts = [
 ]
 
 async function handleLogin() {
+  if (loading.value) return
   if (!form.username || !form.password) {
     ElMessage.warning('请输入用户名和密码')
     return

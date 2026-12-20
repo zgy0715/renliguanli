@@ -11,7 +11,8 @@ export const useAuthStore = defineStore('auth', () => {
     const res = await authApi.login(username, password)
     token.value = res.token
     localStorage.setItem('hrms-token', res.token)
-    await fetchMe()
+    try { await fetchMe() }
+    catch (error) { logout(); throw error }
   }
 
   async function fetchMe() {

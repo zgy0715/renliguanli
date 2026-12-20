@@ -13,25 +13,25 @@
     </div>
 
     <el-row :gutter="16" class="mb-16">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">考核记录</div>
           <div class="mini-kpi-value">{{ rows.length }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">平均得分</div>
           <div class="mini-kpi-value">{{ avgScore }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">S级员工</div>
           <div class="mini-kpi-value accent-green">{{ countRating('S') }}</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="8" :lg="6">
         <div class="hrms-card mini-kpi">
           <div class="mini-kpi-label">待面谈</div>
           <div class="mini-kpi-value accent-orange">{{ rows.filter((r) => !r.interviewNote).length }}</div>
@@ -40,19 +40,19 @@
     </el-row>
 
     <el-row :gutter="16">
-      <el-col :span="8">
+      <el-col :xs="24" :sm="24" :lg="8">
         <div class="hrms-card">
           <div class="card-title-row"><span class="card-title">评级分布</span></div>
           <BaseChart :option="ratingOption" height="280px" />
         </div>
       </el-col>
-      <el-col :span="8">
+      <el-col :xs="24" :sm="24" :lg="8">
         <div class="hrms-card">
           <div class="card-title-row"><span class="card-title">考核模式占比</span></div>
           <BaseChart :option="modeOption" height="280px" />
         </div>
       </el-col>
-      <el-col :span="8">
+      <el-col :xs="24" :sm="24" :lg="8">
         <div class="hrms-card">
           <div class="card-title-row"><span class="card-title">得分区间分布</span></div>
           <BaseChart :option="scoreOption" height="280px" />

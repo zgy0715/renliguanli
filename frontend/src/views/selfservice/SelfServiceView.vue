@@ -38,7 +38,7 @@
       <el-tab-pane label="假期余额" name="leave">
         <div class="hrms-card">
           <el-row :gutter="16">
-            <el-col :span="6" v-for="l in leaveItems" :key="l.key">
+            <el-col :xs="12" :sm="8" :lg="6" v-for="l in leaveItems" :key="l.key">
               <div class="leave-card">
                 <div class="leave-name">{{ l.label }}</div>
                 <div class="leave-remain">{{ l.remain }}<span class="leave-unit">天</span></div>
@@ -77,7 +77,7 @@
             <el-table-column prop="remark" label="备注" min-width="140" />
           </el-table>
           <div class="att-summary" v-if="attRows.length">
-            <span>本月出勤 <b>{{ attRows.length }}</b> 天</span>
+            <span>本月出勤 <b>{{ attSummary.present }}</b> 天</span>
             <span>迟到 <b class="c-warn">{{ countStatus('LATE') }}</b> 次</span>
             <span>早退 <b class="c-warn">{{ countStatus('EARLY') }}</b> 次</span>
             <span>缺勤 <b class="c-bad">{{ countStatus('ABSENT') }}</b> 次</span>
@@ -89,6 +89,7 @@
       <!-- 我的工资条 -->
       <el-tab-pane label="我的工资条" name="payslips">
         <div class="hrms-card">
+          <p class="text-muted">仅展示 HR 已标记发放的工资条；核算中的数据尚未发布。</p>
           <el-table :data="payslips" stripe>
             <el-table-column prop="month" label="月份" width="120" />
             <el-table-column label="应发" width="130" align="right">
@@ -103,7 +104,7 @@
             <el-table-column prop="payDate" label="发放日期" width="120" />
             <el-table-column label="操作" width="100">
               <template #default="{ row }">
-                <el-button link type="primary" size="small" @click="go('/payroll')">查看明细</el-button>
+                <el-button link type="primary" size="small" @click="openPayslip(row.month)">查看明细</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -147,6 +148,8 @@
       </el-tab-pane>
     </el-tabs>
 
+    <PayslipDrawer v-model="payslipVisible" :month="payslipMonth" :payslip="selectedPayslip" />
+
     <!-- 申请证明 -->
     <el-dialog v-model="certVisible" title="申请电子证明" width="480px">
       <el-form label-width="80px">
@@ -157,12 +160,12 @@
           </el-select>
         </el-form-item>
         <el-form-item label="用途">
-          <el-input v-model="certForm.purpose" placeholder="如：购房贷款、签证办理等" />
+          <el-input v-model="certForm.purpose" maxlength="256" show-word-limit placeholder="如：购房贷款、签证办理等" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="certVisible = false">取消</el-button>
-        <el-button type="primary" @click="applyCert">提交申请</el-button>
+        <el-button type="primary" :loading="applying" @click="applyCert">提交申请</el-button>
       </template>
     </el-dialog>
   </div>
@@ -170,16 +173,27 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Download, Plus } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { selfServiceApi } from '@/api'
+import PayslipDrawer from '@/components/PayslipDrawer.vue'
+import type { PayslipData } from '@/types'
+import { downloadCsv } from '@/utils/csv'
+import { attendanceStats } from '@/utils/attendance'
 
-const router = useRouter()
+const payslipVisible = ref(false)
+const payslipMonth = ref('')
+const selectedPayslip = ref<PayslipData | null>(null)
+const applying = ref(false)
 
-function go(path: string) {
-  router.push(path)
+async function openPayslip(month: string) {
+  try {
+    const data = await selfServiceApi.payslip(month)
+    selectedPayslip.value = data
+    payslipMonth.value = month
+    payslipVisible.value = true
+  } catch { /* Request interceptor reports the error. */ }
 }
 
 const activeTab = ref('leave')
@@ -202,11 +216,8 @@ const leaveItems = computed(() => [
   { key: 'comp', label: '调休', total: leave.value.compTime || 0, used: 0, remain: leave.value.compTime || 0, usedRate: 0 },
 ])
 
-const attRate = computed(() => {
-  if (!attRows.value.length) return 0
-  const normal = attRows.value.filter((r) => r.status === 'NORMAL').length
-  return Math.round((normal / attRows.value.length) * 100)
-})
+const attSummary = computed(() => attendanceStats(attRows.value))
+const attRate = computed(() => attSummary.value.rate)
 
 function levelText(l: string) {
   return l ? `职级 ${l}` : ''
@@ -232,15 +243,8 @@ function avatarColor(id: number) {
 }
 
 function exportAttendance() {
-  const headers = ['日期', '上班打卡', '下班打卡', '状态', '加班小时']
-  const lines = attRows.value.map((r) => [r.workDate, r.checkIn || '', r.checkOut || '', r.status, r.overtimeHours ?? ''].join(','))
-  const csv = '﻿' + [headers.join(','), ...lines].join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `考勤记录-${attMonth.value}.csv`
-  a.click()
-  URL.revokeObjectURL(a.href)
+  downloadCsv(`考勤记录-${attMonth.value}.csv`, ['日期', '上班打卡', '下班打卡', '状态', '加班小时'],
+    attRows.value.map(r => [r.workDate, r.checkIn, r.checkOut, r.status, r.overtimeHours]))
   ElMessage.success('已导出')
 }
 
@@ -249,11 +253,17 @@ async function loadAttendance() {
 }
 
 async function applyCert() {
-  await selfServiceApi.applyCertificate(certForm.type, certForm.purpose)
-  ElMessage.success('申请已提交')
-  certVisible.value = false
-  certForm.purpose = ''
-  certificates.value = await selfServiceApi.certificates()
+  if (applying.value) return
+  if (!certForm.purpose.trim()) { ElMessage.warning('请填写证明用途'); return }
+  applying.value = true
+  try {
+    await selfServiceApi.applyCertificate(certForm.type, certForm.purpose)
+    ElMessage.success('申请已提交')
+    certVisible.value = false
+    certForm.purpose = ''
+    certificates.value = await selfServiceApi.certificates()
+  } catch { /* Request interceptor reports the error. */ }
+  finally { applying.value = false }
 }
 
 onMounted(async () => {
@@ -393,5 +403,12 @@ onMounted(async () => {
 
 .c-bad {
   color: var(--hrms-danger);
+}
+@media (max-width: 767px) {
+  .profile-banner { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .profile-stat { width: 100%; margin-left: 0; gap: 16px; flex-wrap: wrap; }
+  .profile-info { min-width: 0; flex: 1; }
+  .profile-meta { overflow-wrap: anywhere; }
+  .tab-toolbar { flex-wrap: wrap; gap: 8px; }
 }
 </style>

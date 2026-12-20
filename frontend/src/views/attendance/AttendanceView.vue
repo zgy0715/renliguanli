@@ -18,17 +18,17 @@
 
     <!-- 月度指标 -->
     <el-row :gutter="16" class="mb-16">
-      <el-col :span="4"><KpiCard label="出勤率" :value="stat.attendanceRate" unit="%" icon="CircleCheck" accent="#23c17f" /></el-col>
-      <el-col :span="4"><KpiCard label="正常" :value="stat.normal" unit="次" icon="CircleCheckFilled" accent="#2f6bf0" /></el-col>
-      <el-col :span="4"><KpiCard label="迟到" :value="stat.late" unit="次" icon="AlarmClock" accent="#f59f00" /></el-col>
-      <el-col :span="4"><KpiCard label="早退" :value="stat.early" unit="次" icon="Clock" accent="#e864a8" /></el-col>
-      <el-col :span="4"><KpiCard label="缺勤" :value="stat.absent" unit="次" icon="WarningFilled" accent="#f53f3f" /></el-col>
-      <el-col :span="4"><KpiCard label="待确认异常" :value="pendingCount" unit="条" icon="Bell" accent="#7b61ff" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="出勤率" :value="stat.attendanceRate" unit="%" icon="CircleCheck" accent="#23c17f" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="正常" :value="stat.normal" unit="次" icon="CircleCheckFilled" accent="#2f6bf0" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="迟到" :value="stat.late" unit="次" icon="AlarmClock" accent="#f59f00" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="早退" :value="stat.early" unit="次" icon="Clock" accent="#e864a8" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="缺勤" :value="stat.absent" unit="次" icon="WarningFilled" accent="#f53f3f" /></el-col>
+      <el-col :xs="12" :sm="8" :lg="4"><KpiCard label="待确认异常" :value="pendingCount" unit="条" icon="Bell" accent="#7b61ff" /></el-col>
     </el-row>
 
     <el-row :gutter="16">
       <!-- 出勤月历 -->
-      <el-col :span="14">
+      <el-col :xs="24" :sm="24" :lg="14">
         <ChartCard title="出勤月历" subtitle="每格颜色深浅 = 当日出勤人数 · 悬浮查看明细">
           <div class="calendar-grid" v-loading="loading">
             <div class="cal-head" v-for="w in ['一', '二', '三', '四', '五', '六', '日']" :key="w">{{ w }}</div>
@@ -54,7 +54,7 @@
       </el-col>
 
       <!-- 班次管理 -->
-      <el-col :span="10">
+      <el-col :xs="24" :sm="24" :lg="10">
         <ChartCard title="班次配置" subtitle="排班规则">
           <el-table :data="shifts" size="small">
             <el-table-column prop="name" label="班次" width="110" />

@@ -109,10 +109,11 @@ export const recruitmentApi = {
 export const selfServiceApi = {
   profile: () => http.get('/self-service/profile'),
   leaveBalance: () => http.get('/self-service/leave-balance'),
+  payslip: (month: string) => http.get(`/self-service/payslips/${month}`),
   payslips: () => http.get('/self-service/payslips'),
   certificates: () => http.get('/self-service/certificates'),
   applyCertificate: (type: string, purpose: string) =>
-    http.post(`/self-service/certificates?type=${type}&purpose=${encodeURIComponent(purpose)}`),
+    http.post(`/self-service/certificates?type=${encodeURIComponent(type)}&purpose=${encodeURIComponent(purpose)}`),
   myAttendance: (month?: string) => http.get('/self-service/attendance', { month }),
   myPerformance: () => http.get('/self-service/performance'),
 }

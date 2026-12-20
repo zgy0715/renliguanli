@@ -28,7 +28,7 @@ export default defineConfig({
     hmr: process.env.VITE_NO_HMR === '1' ? false : undefined,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },

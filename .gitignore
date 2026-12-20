@@ -27,3 +27,7 @@ docs/render/
 .env.*
 application-local.yml
 *.admintok
+
+# Browser regression artifacts
+frontend/test-results/
+frontend/playwright-report/

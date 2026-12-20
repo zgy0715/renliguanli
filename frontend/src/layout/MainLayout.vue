@@ -1,16 +1,17 @@
 <template>
   <el-container class="main-layout">
+    <button v-if="isMobile && mobileMenuOpen" class="nav-backdrop" aria-label="关闭导航" @click="mobileMenuOpen = false" />
     <!-- 侧边栏 -->
-    <el-aside :width="appStore.sidebarCollapsed ? '64px' : 'var(--hrms-sidebar-width)'" class="layout-aside">
+    <el-aside :width="isMobile ? '232px' : appStore.sidebarCollapsed ? '64px' : 'var(--hrms-sidebar-width)'" class="layout-aside" :inert="isMobile && !mobileMenuOpen" :class="{ 'layout-aside--open': mobileMenuOpen }">
       <div class="logo" @click="router.push('/dashboard')">
         <div class="logo-mark">HRMS</div>
         <transition name="fade">
-          <span v-show="!appStore.sidebarCollapsed" class="logo-text">人力管理系统</span>
+          <span v-show="isMobile || !appStore.sidebarCollapsed" class="logo-text">人力管理系统</span>
         </transition>
       </div>
       <el-menu
         :default-active="route.path"
-        :collapse="appStore.sidebarCollapsed"
+        :collapse="!isMobile && appStore.sidebarCollapsed"
         :collapse-transition="false"
         router
         class="layout-menu"
@@ -26,10 +27,9 @@
       <!-- 顶栏 -->
       <el-header class="layout-header">
         <div class="header-left">
-          <el-icon class="collapse-btn" @click="appStore.toggleSidebar()">
-            <Expand v-if="appStore.sidebarCollapsed" />
-            <Fold v-else />
-          </el-icon>
+          <el-button text circle class="collapse-btn" :aria-label="isMobile ? '打开导航' : '切换侧栏'" :aria-expanded="isMobile ? mobileMenuOpen : !appStore.sidebarCollapsed" @click="toggleNavigation">
+            <el-icon><Expand v-if="isMobile || appStore.sidebarCollapsed" /><Fold v-else /></el-icon>
+          </el-button>
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
             <el-breadcrumb-item v-if="route.meta.title">{{ route.meta.title }}</el-breadcrumb-item>
@@ -37,9 +37,9 @@
         </div>
         <div class="header-right">
           <!-- 全局搜索 -->
-          <el-popover placement="bottom-start" :width="420" trigger="click" :show-arrow="false" popper-class="search-popover">
+          <el-popover placement="bottom-start" :width="isMobile ? 'calc(100vw - 24px)' : 420" v-model:visible="searchVisible" trigger="click" :show-arrow="false" popper-class="search-popover">
             <template #reference>
-              <div class="global-search">
+              <div class="global-search" role="button" tabindex="0" aria-label="全局搜索" @keydown.enter="searchVisible = true">
                 <el-icon><Search /></el-icon>
                 <span>搜索员工 / 工号 / 功能...</span>
                 <span class="search-kbd">Ctrl K</span>
@@ -90,14 +90,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { dashboardApi } from '@/api'
 import GlobalSearch from '@/components/GlobalSearch.vue'
 
+const media = window.matchMedia('(max-width: 767px)')
+const isMobile = ref(media.matches)
+const mobileMenuOpen = ref(false)
+const searchVisible = ref(false)
+function syncViewport() { isMobile.value = media.matches; mobileMenuOpen.value = false }
+function toggleNavigation() {
+  if (isMobile.value) mobileMenuOpen.value = !mobileMenuOpen.value
+  else appStore.toggleSidebar()
+}
+function handleKeys(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    searchVisible.value = !searchVisible.value
+  }
+  if (event.key === 'Escape') mobileMenuOpen.value = false
+}
+media.addEventListener('change', syncViewport)
+document.addEventListener('keydown', handleKeys)
+onBeforeUnmount(() => { media.removeEventListener('change', syncViewport); document.removeEventListener('keydown', handleKeys) })
 const route = useRoute()
+watch(() => route.path, () => { mobileMenuOpen.value = false; searchVisible.value = false })
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -160,7 +180,7 @@ function handleCommand(cmd: string) {
     authStore.logout()
     router.push('/login')
   } else if (cmd === 'self') {
-    router.push('/self-service')
+    router.push(authStore.user?.role === 'EMPLOYEE' ? '/self-service' : '/dashboard')
   }
 }
 
@@ -349,7 +369,10 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
+.main-layout > .el-container { min-width: 0; }
+
 .layout-main {
+  min-width: 0;
   padding: 0;
   overflow-y: auto;
   background: var(--hrms-bg);
@@ -363,5 +386,22 @@ onMounted(async () => {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+@media (max-width: 1100px) {
+  .global-search { width: 34px; padding: 0; justify-content: center; }
+  .global-search > span { display: none; }
+  .header-right { gap: 12px; }
+}
+@media (max-width: 767px) {
+  .layout-aside { position: fixed; inset: 0 auto 0 0; z-index: 1001; transform: translateX(-100%); transition: transform .2s ease; }
+  .layout-aside--open { transform: translateX(0); }
+  .nav-backdrop { position: fixed; inset: 0; border: 0; background: rgba(0, 0, 0, .4); z-index: 1000; }
+  .layout-header { padding: 0 10px; }
+  .header-left { min-width: 0; gap: 6px; }
+  .header-right { gap: 8px; }
+  .header-left :deep(.el-breadcrumb__item:first-child) { display: none; }
+  .header-left :deep(.el-breadcrumb__inner) { white-space: nowrap; }
+  .user-name { display: none; }
+  .user-info { padding: 0; gap: 4px; }
 }
 </style>

@@ -6,7 +6,7 @@
         <p class="page-subtitle">全生命周期电子档案 · 一档到底</p>
       </div>
       <div class="flex gap-8">
-        <el-button @click="exportCsv" :icon="Download">导出</el-button>
+        <el-button @click="exportCsv" :icon="Download">导出当前页</el-button>
         <el-button v-if="canWrite" type="primary" :icon="Plus" @click="openCreate">新增员工</el-button>
       </div>
     </div>
@@ -85,7 +85,7 @@
             <el-tag v-for="t in (row.tags || '').split(',').filter(Boolean)" :key="t" size="small" effect="light" class="tag-item">{{ t }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="baseSalary" label="月薪(元)" width="110" align="right">
+        <el-table-column v-if="canWrite" prop="baseSalary" label="月薪(元)" width="110" align="right">
           <template #default="{ row }">{{ row.baseSalary?.toLocaleString() }}</template>
         </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
@@ -100,13 +100,15 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="暂无员工数据" :image-size="80" />
+          <el-empty :description="loadError ? '加载失败，请重试' : '暂无员工数据'" :image-size="80">
+            <el-button v-if="loadError" @click="loadData()">重新加载</el-button>
+          </el-empty>
         </template>
       </el-table>
       <div class="pagination">
         <el-pagination
           v-model:current-page="query.page"
-          :page-size="query.size"
+          v-model:page-size="query.size"
           :total="total"
           layout="total, prev, pager, next, sizes"
           :page-sizes="[10, 20, 50]"
@@ -184,46 +186,48 @@
     </el-drawer>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑员工' : '新增员工'" width="600px">
-      <el-form :model="editForm" label-width="90px">
+    <el-dialog :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" v-model="editVisible" :title="editForm.id ? '编辑员工' : '新增员工'" width="600px">
+      <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="90px">
         <el-row :gutter="16">
-          <el-col :span="12"><el-form-item label="姓名" required><el-input v-model="editForm.name" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="工号" required><el-input v-model="editForm.employeeNo" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="手机号"><el-input v-model="editForm.phone" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="性别">
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="姓名" prop="name"><el-input v-model="editForm.name" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="工号" prop="employeeNo"><el-input v-model="editForm.employeeNo" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="手机号"><el-input v-model="editForm.phone" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="性别">
             <el-select v-model="editForm.gender" style="width: 100%">
               <el-option label="男" value="MALE" />
               <el-option label="女" value="FEMALE" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="部门">
-            <el-tree-select v-model="editForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly clearable style="width: 100%" />
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="部门">
+            <el-tree-select v-model="editForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly style="width: 100%" />
           </el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="职级">
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="职级">
             <el-select v-model="editForm.level" style="width: 100%">
               <el-option v-for="l in levels" :key="l" :label="l" :value="l" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="学历">
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="学历">
             <el-select v-model="editForm.education" style="width: 100%">
               <el-option v-for="e in ['博士', '硕士', '本科', '大专', '高中']" :key="e" :label="e" :value="e" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="月薪(元)"><el-input-number v-model="editForm.baseSalary" :min="0" :step="500" style="width: 100%" /></el-form-item></el-col>
-          <el-col :span="24"><el-form-item label="入职日期"><el-date-picker v-model="editForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="月薪(元)" prop="baseSalary"><el-input-number v-model="editForm.baseSalary" :min="0" :precision="2" :step="500" style="width: 100%" /></el-form-item></el-col>
+          <el-col :xs="24" :sm="24" :lg="24"><el-form-item label="入职日期" prop="hireDate"><el-date-picker v-model="editForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>
-        <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveEdit">保存</el-button>
+        <el-button :disabled="saving" @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { FormInstance, FormRules } from 'element-plus'
+import { downloadCsv } from '@/utils/csv'
 import { ElMessage } from 'element-plus'
 import { Search, Download, Plus } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -232,6 +236,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { DeptNode, EmployeeVO } from '@/types'
 
 const loading = ref(false)
+const loadError = ref(false)
 const rows = ref<EmployeeVO[]>([])
 const total = ref(0)
 const tags = ref<string[]>([])
@@ -258,6 +263,14 @@ const detail = ref<any>(null)
 const detailMap = ref<Record<string, any>>({})
 const detailTab = ref('basic')
 
+const editFormRef = ref<FormInstance>()
+const saving = ref(false)
+const editRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入姓名', trigger: 'blur' }, { max: 64, message: '姓名最多 64 字', trigger: 'blur' }],
+  employeeNo: [{ required: true, whitespace: true, message: '请输入工号', trigger: 'blur' }, { max: 32, message: '工号最多 32 字', trigger: 'blur' }],
+  hireDate: [{ required: true, message: '请选择入职日期', trigger: 'change' }],
+  baseSalary: [{ type: 'number', min: 0, message: '请输入不小于 0 的月薪', trigger: 'change' }],
+}
 const editVisible = ref(false)
 const editForm = reactive<any>({})
 
@@ -273,7 +286,10 @@ function typeText(t: string) {
   return map[t] || t
 }
 
+let searchSequence = 0
 async function loadData(page = query.page) {
+  const sequence = ++searchSequence
+  loadError.value = false
   query.page = page
   loading.value = true
   try {
@@ -283,6 +299,7 @@ async function loadData(page = query.page) {
       page: query.page,
       size: query.size,
     })
+    if (sequence !== searchSequence) return
     rows.value = res.list
     total.value = res.total
     // 全局搜索跳转：带 ?id= 直达员工详情（目标可能不在当前页，按 id 直接拉取），打开后清空 query 防重复
@@ -291,8 +308,10 @@ async function loadData(page = query.page) {
       openDetailById(Number(qid))
       router.replace({ path: '/personnel/employees' })
     }
+  } catch {
+    if (sequence === searchSequence) { loadError.value = true; rows.value = []; total.value = 0 }
   } finally {
-    loading.value = false
+    if (sequence === searchSequence) loading.value = false
   }
 }
 
@@ -305,23 +324,27 @@ function resetQuery() {
   loadData(1)
 }
 
-async function openDetail(row: EmployeeVO) {
-  detail.value = row
+async function openDetail(row: EmployeeVO) { await openDetailById(row.id) }
+
+async function openDetailById(id: number) {
+  detail.value = null
+  detailMap.value = {}
   detailTab.value = 'basic'
-  detailVisible.value = true
-  const res = await employeeApi.detail(row.id)
-  detail.value = res.employee
-  detailMap.value = res
+  try {
+    const res = await employeeApi.detail(id)
+    detail.value = res.employee
+    detailMap.value = res
+    detailVisible.value = true
+  } catch { /* Request interceptor reports the error. */ }
 }
 
-/** 按 id 直达详情（全局搜索跳转用，目标员工可能不在当前列表页） */
-async function openDetailById(id: number) {
-  detailTab.value = 'basic'
-  detailVisible.value = true
-  const res = await employeeApi.detail(id)
-  detail.value = res.employee
-  detailMap.value = res
-}
+watch(() => route.query.id, id => {
+  if (id && Number.isInteger(Number(id)) && Number(id) > 0) {
+    openDetailById(Number(id))
+    router.replace({ path: route.path })
+  }
+})
+watch(editVisible, async visible => { if (visible) { await nextTick(); editFormRef.value?.clearValidate() } })
 
 function openCreate() {
   Object.assign(editForm, {
@@ -341,44 +364,52 @@ function openEdit(row: EmployeeVO) {
 }
 
 async function saveEdit() {
-  const payload = {
-    name: editForm.name,
-    employeeNo: editForm.employeeNo,
-    phone: editForm.phone,
-    gender: editForm.gender,
-    level: editForm.level,
-    education: editForm.education,
-    baseSalary: editForm.baseSalary,
-    hireDate: editForm.hireDate,
-    department: editForm.departmentId ? { id: editForm.departmentId } : null,
+  if (saving.value || !await editFormRef.value?.validate().catch(() => false)) return
+  saving.value = true
+  try {
+    const payload = {
+      name: editForm.name,
+      employeeNo: editForm.employeeNo,
+      phone: editForm.phone,
+      gender: editForm.gender,
+      level: editForm.level,
+      education: editForm.education,
+      baseSalary: editForm.baseSalary,
+      hireDate: editForm.hireDate,
+      department: editForm.departmentId ? { id: editForm.departmentId } : null,
+    }
+    if (editForm.id) {
+      await employeeApi.update(editForm.id, payload)
+      ElMessage.success('保存成功')
+    } else {
+      await employeeApi.create(payload)
+      ElMessage.success('新增成功')
+    }
+    editVisible.value = false
+    await loadData()
+  } catch {
+    // The request interceptor displays the error; keep entered values for correction.
+  } finally {
+    saving.value = false
   }
-  if (editForm.id) {
-    await employeeApi.update(editForm.id, payload)
-    ElMessage.success('保存成功')
-  } else {
-    await employeeApi.create(payload)
-    ElMessage.success('新增成功')
-  }
-  editVisible.value = false
-  loadData()
 }
 
 async function remove(row: EmployeeVO) {
-  await employeeApi.remove(row.id)
-  ElMessage.success('已删除')
-  loadData()
+  try {
+    await employeeApi.remove(row.id)
+    ElMessage.success('已删除')
+    await loadData()
+  } catch { /* Historical records remain visible when deletion is refused. */ }
 }
 
 function exportCsv() {
-  const headers = ['工号', '姓名', '性别', '部门', '职位', '职级', '学历', '入职日期', '状态', '月薪']
-  const lines = rows.value.map((r) => [r.employeeNo, r.name, r.gender === 'MALE' ? '男' : '女', r.departmentName, r.positionName, r.level, r.education, r.hireDate, r.status, r.baseSalary].join(','))
-  const csv = '﻿' + [headers.join(','), ...lines].join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = '员工档案.csv'
-  a.click()
-  URL.revokeObjectURL(a.href)
+  const headers = ['工号', '姓名', '性别', '部门', '职位', '职级', '学历', '入职日期', '状态']
+  if (canWrite.value) headers.push('月薪')
+  downloadCsv('员工档案-当前页.csv', headers, rows.value.map(r => {
+    const row: unknown[] = [r.employeeNo, r.name, r.gender === 'MALE' ? '男' : '女', r.departmentName, r.positionName, r.level, r.education, r.hireDate, r.status]
+    if (canWrite.value) row.push(r.baseSalary)
+    return row
+  }))
   ElMessage.success('已导出当前页数据')
 }
 

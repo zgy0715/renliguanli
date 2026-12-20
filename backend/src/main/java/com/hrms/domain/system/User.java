@@ -39,6 +39,10 @@ public class User {
     /** 状态：1启用 0禁用 */
     private Integer status = 1;
 
+    /** 令牌版本：禁用、改角色、重置密码时自增，旧 JWT 立即失效 */
+    @Column(nullable = false)
+    private Integer tokenVersion = 0;
+
     /** 最后登录时间 */
     private LocalDateTime lastLoginAt;
 

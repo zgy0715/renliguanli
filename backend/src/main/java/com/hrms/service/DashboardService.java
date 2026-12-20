@@ -1,7 +1,5 @@
 package com.hrms.service;
 
-import com.hrms.common.AttendanceMetrics;
-
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.attendance.LeaveRequest;
 import com.hrms.domain.employee.Employee;
@@ -29,12 +27,16 @@ public class DashboardService {
     private final TodoRepository todoRepository;
     private final AnnouncementRepository announcementRepository;
     private final PayrollRecordRepository payrollRepository;
+    private final DataScopeService dataScopeService;
 
     private static final DateTimeFormatter MONTH_FMT = DateTimeFormatter.ofPattern("yyyy-MM");
 
     @Transactional(readOnly = true)
     public Map<String, Object> summary() {
-        List<Employee> all = employeeRepository.findAll();
+        DataScopeService.Scope scope = dataScopeService.current();
+        List<Employee> all = employeeRepository.findAll().stream()
+                .filter(e -> scope.allows(e.getId()))
+                .collect(java.util.stream.Collectors.toList());
         long active = all.stream().filter(e -> "ACTIVE".equals(e.getStatus()) || "PROBATION".equals(e.getStatus())).count();
         long probation = all.stream().filter(e -> "PROBATION".equals(e.getStatus())).count();
         YearMonth ym = YearMonth.now();
@@ -53,11 +55,17 @@ public class DashboardService {
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
-        List<AttendanceRecord> monthRecords = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last);
-        double attendanceRate = AttendanceMetrics.rate(monthRecords);
+        List<AttendanceRecord> monthRecords = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last).stream()
+                .filter(r -> scope.allows(r.getEmployeeId()))
+                .collect(java.util.stream.Collectors.toList());
+        long totalDays = monthRecords.size();
+        long normalDays = monthRecords.stream().filter(r -> "NORMAL".equals(r.getStatus())).count();
+        double attendanceRate = totalDays > 0 ? normalDays * 100.0 / totalDays : 100;
 
         // 待办
-        long pendingLeave = leaveRepository.findByStatusOrderByCreatedAtDesc("PENDING").size();
+        long pendingLeave = leaveRepository.findByStatusOrderByCreatedAtDesc("PENDING").stream()
+                .filter(l -> scope.allows(l.getEmployeeId()))
+                .count();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalEmployees", active);
@@ -75,7 +83,10 @@ public class DashboardService {
     /** 近12个月人员趋势（在职/入职/离职） */
     @Transactional(readOnly = true)
     public Map<String, Object> headcountTrend() {
-        List<Employee> all = employeeRepository.findAll();
+        DataScopeService.Scope scope = dataScopeService.current();
+        List<Employee> all = employeeRepository.findAll().stream()
+                .filter(e -> scope.allows(e.getId()))
+                .collect(java.util.stream.Collectors.toList());
         List<String> months = new ArrayList<>();
         List<Long> headcounts = new ArrayList<>();
         List<Long> hires = new ArrayList<>();
@@ -129,6 +140,7 @@ public class DashboardService {
     /** 薪酬成本近6个月趋势 */
     @Transactional(readOnly = true)
     public Map<String, Object> payrollTrend() {
+        DataScopeService.Scope scope = dataScopeService.current();
         YearMonth now = YearMonth.now();
         List<String> months = new ArrayList<>();
         List<BigDecimal> costs = new ArrayList<>();
@@ -136,6 +148,7 @@ public class DashboardService {
             String month = now.minusMonths(i).format(MONTH_FMT);
             months.add(month);
             BigDecimal total = payrollRepository.findByPayMonth(month).stream()
+                    .filter(r -> scope.allows(r.getEmployeeId()))
                     .map(r -> r.getGrossAmount() == null ? BigDecimal.ZERO : r.getGrossAmount())
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             costs.add(total);

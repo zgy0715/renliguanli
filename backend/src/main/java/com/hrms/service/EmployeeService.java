@@ -7,8 +7,6 @@ import com.hrms.domain.employee.Education;
 import com.hrms.domain.employee.Employee;
 import com.hrms.domain.employee.Transfer;
 import com.hrms.dto.EmployeeVO;
-import com.hrms.dto.EmployeeWriteRequest;
-import com.hrms.common.SecurityUtil;
 import com.hrms.repository.*;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -35,23 +33,25 @@ public class EmployeeService {
     private final EducationRepository educationRepository;
     private final TransferRepository transferRepository;
     private final PositionRepository positionRepository;
-    private final PayrollRecordRepository payrollRepository;
-    private final AttendanceRecordRepository attendanceRepository;
-    private final PerformanceRecordRepository performanceRepository;
-    private final TrainingRecordRepository trainingRepository;
-    private final LeaveRequestRepository leaveRepository;
-    private final CertificateRepository certificateRepository;
-    private final UserRepository userRepository;
+    private final AuditService auditService;
+    private final DataScopeService dataScopeService;
 
     @Transactional(readOnly = true)
     public PageResult<EmployeeVO> search(String keyword, Long deptId, String status,
                                          String level, String education, String gender, String tag,
                                          int page, int size) {
-        if (page < 1 || size < 1 || size > 100) throw new BizException("页码必须大于 0，每页条数为 1–100");
         Pageable pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "id"));
         Set<Long> deptIds = collectDeptIds(deptId);
+        DataScopeService.Scope scope = dataScopeService.current();
         Specification<Employee> spec = (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
+            if (!scope.allowsAll()) {
+                if (scope.employeeIds().isEmpty()) {
+                    ps.add(cb.disjunction());
+                } else {
+                    ps.add(root.get("id").in(scope.employeeIds()));
+                }
+            }
             if (StringUtils.hasText(keyword)) {
                 String k = "%" + keyword + "%";
                 ps.add(cb.or(cb.like(root.get("name"), k),
@@ -91,6 +91,7 @@ public class EmployeeService {
     public Map<String, Object> detail(Long id) {
         Employee e = employeeRepository.findById(id)
                 .orElseThrow(() -> new BizException("员工不存在"));
+        dataScopeService.assertAllowed(id, "无权查看该员工档案");
         Map<String, Object> result = new LinkedHashMap<>();
         // 返回扁平字段（departmentName/positionName/managerName），避免前端拿原生实体渲染出 undefined
         Map<String, Object> emp = new LinkedHashMap<>();
@@ -110,7 +111,7 @@ public class EmployeeService {
         emp.put("education", e.getEducation());
         emp.put("school", e.getSchool());
         emp.put("major", e.getMajor());
-        if (canReadSalary()) emp.put("baseSalary", e.getBaseSalary());
+        emp.put("baseSalary", e.getBaseSalary());
         emp.put("tags", e.getTags());
         emp.put("gridCell", e.getGridCell());
         String managerName = null;
@@ -129,50 +130,61 @@ public class EmployeeService {
     }
 
     @Transactional
-    public Employee create(EmployeeWriteRequest input) {
-        if (!StringUtils.hasText(input.employeeNo()) || !StringUtils.hasText(input.name())) {
-            throw new BizException("姓名和工号不能为空");
+    public Employee create(Employee employee) {
+        // 工号唯一校验
+        if (!StringUtils.hasText(employee.getEmployeeNo())) {
+            throw new BizException("工号不能为空");
         }
-        if (input.hireDate() == null) throw new BizException("入职日期不能为空");
-        Employee employee = new Employee();
-        apply(input, employee);
-        if (employee.getStatus() == null) employee.setStatus("ACTIVE");
+        if (employeeRepository.existsByEmployeeNo(employee.getEmployeeNo())) {
+            throw new BizException("工号已存在：" + employee.getEmployeeNo());
+        }
         employee.setCreatedAt(LocalDateTime.now());
         employee.setUpdatedAt(LocalDateTime.now());
-        return employeeRepository.save(employee);
+        if (employee.getStatus() == null) employee.setStatus("ACTIVE");
+        Employee saved = employeeRepository.save(employee);
+        auditService.record("员工档案", "CREATE",
+                "新增员工档案：" + saved.getName() + "（" + saved.getEmployeeNo() + "）", saved.getId(), "SUCCESS");
+        return saved;
     }
 
     @Transactional
-    public Employee update(Long id, EmployeeWriteRequest input) {
+    public Employee update(Long id, Employee input) {
         Employee e = employeeRepository.findById(id)
-                .orElseThrow(() -> new BizException(404, "员工不存在"));
-        apply(input, e);
+                .orElseThrow(() -> new BizException("员工不存在"));
+        copyNonNull(input, e);
         e.setUpdatedAt(LocalDateTime.now());
-        return employeeRepository.save(e);
+        Employee saved = employeeRepository.save(e);
+        auditService.record("员工档案", "UPDATE",
+                "修改员工档案：" + saved.getName() + "（" + saved.getEmployeeNo() + "）", saved.getId(), "SUCCESS");
+        return saved;
     }
 
     @Transactional
     public void delete(Long id) {
-        if (!employeeRepository.existsById(id)) throw new BizException(404, "员工不存在");
-        // Historical business records must remain attributable. Use an offboarding workflow instead.
-        if (payrollRepository.existsByEmployeeId(id) || attendanceRepository.existsByEmployeeId(id)
-                || performanceRepository.existsByEmployeeId(id) || trainingRepository.existsByEmployeeId(id)
-                || leaveRepository.existsByEmployeeId(id) || certificateRepository.existsByEmployeeId(id)
-                || userRepository.existsByEmployeeId(id) || contractRepository.existsByEmployeeId(id)
-                || transferRepository.existsByEmployeeId(id)) {
-            throw new BizException(409, "该员工存在业务记录或关联账号，不能删除，请通过离职流程保留档案");
-        }
+        Employee target = employeeRepository.findById(id).orElse(null);
+        // 级联清理子表（合同/教育/异动为独立表，无外键级联）
+        contractRepository.deleteByEmployeeId(id);
         educationRepository.deleteByEmployeeId(id);
-        employeeRepository.findAll().stream().filter(e -> id.equals(e.getManagerId()))
-                .forEach(e -> e.setManagerId(null));
-        departmentRepository.findAll().stream().filter(d -> id.equals(d.getLeaderId()))
+        transferRepository.deleteByEmployeeId(id);
+        // 清除其他员工对该上级的引用
+        employeeRepository.findAll().stream()
+                .filter(emp -> id.equals(emp.getManagerId()))
+                .forEach(emp -> emp.setManagerId(null));
+        // 清除部门负责人引用
+        departmentRepository.findAll().stream()
+                .filter(d -> id.equals(d.getLeaderId()))
                 .forEach(d -> d.setLeaderId(null));
         employeeRepository.deleteById(id);
+        auditService.record("员工档案", "DELETE",
+                "删除员工档案：" + (target != null ? target.getName() + "（" + target.getEmployeeNo() + "）" : "#" + id),
+                id, "SUCCESS");
     }
 
     @Transactional(readOnly = true)
     public List<String> allTags() {
+        DataScopeService.Scope scope = dataScopeService.current();
         return employeeRepository.findAll().stream()
+                .filter(e -> scope.allows(e.getId()))
                 .map(Employee::getTags)
                 .filter(StringUtils::hasText)
                 .flatMap(t -> Arrays.stream(t.split(",")))
@@ -184,20 +196,22 @@ public class EmployeeService {
     private Set<Long> collectDeptIds(Long deptId) {
         if (deptId == null) return Collections.emptySet();
         Set<Long> ids = new HashSet<>();
-        Deque<Long> pending = new ArrayDeque<>();
-        pending.add(deptId);
-        var departments = departmentRepository.findAll();
-        while (!pending.isEmpty()) {
-            Long parent = pending.removeFirst();
-            if (!ids.add(parent)) continue;
-            departments.stream().filter(d -> parent.equals(d.getParentId()))
-                    .map(d -> d.getId()).forEach(pending::addLast);
+        ids.add(deptId);
+        boolean added = true;
+        while (added) {
+            added = false;
+            List<Long> newIds = new ArrayList<>();
+            for (Long pid : ids) {
+                for (var d : departmentRepository.findByParentId(pid)) {
+                    if (ids.add(d.getId())) {
+                        newIds.add(d.getId());
+                        added = true;
+                    }
+                }
+            }
+            ids.addAll(newIds);
         }
         return ids;
-    }
-
-    private boolean canReadSalary() {
-        return Set.of("ADMIN", "HR").contains(SecurityUtil.currentUser().role());
     }
 
     private EmployeeVO toVO(Employee e, Map<Long, String> empNameMap) {
@@ -209,46 +223,32 @@ public class EmployeeService {
                 e.getPosition() != null ? e.getPosition().getId() : null,
                 e.getPosition() != null ? e.getPosition().getName() : null,
                 e.getLevel(), e.getHireDate(), e.getRegularDate(), e.getStatus(), e.getEducation(),
-                canReadSalary() ? e.getBaseSalary() : null, e.getTags(), e.getGridCell(),
+                e.getBaseSalary(), e.getTags(), e.getGridCell(),
                 e.getManagerId(), e.getManagerId() != null ? empNameMap.get(e.getManagerId()) : null,
                 e.getProfileScore(), e.getAvatar());
     }
 
-    private void apply(EmployeeWriteRequest src, Employee dst) {
-        if (src.employeeNo() != null) {
-            String employeeNo = src.employeeNo().trim();
-            if (employeeNo.isEmpty()) throw new BizException("工号不能为空");
-            if (!employeeNo.equals(dst.getEmployeeNo()) && employeeRepository.existsByEmployeeNo(employeeNo)) {
-                throw new BizException(409, "工号已存在：" + employeeNo);
+    private void copyNonNull(Employee src, Employee dst) {
+        if (src.getEmployeeNo() != null && !src.getEmployeeNo().equals(dst.getEmployeeNo())) {
+            if (employeeRepository.existsByEmployeeNo(src.getEmployeeNo())) {
+                throw new BizException("工号已存在：" + src.getEmployeeNo());
             }
-            dst.setEmployeeNo(employeeNo);
+            dst.setEmployeeNo(src.getEmployeeNo());
         }
-        if (src.name() != null) {
-            if (src.name().isBlank()) throw new BizException("姓名不能为空");
-            dst.setName(src.name().trim());
-        }
-        if (src.gender() != null) dst.setGender(src.gender());
-        if (src.phone() != null) dst.setPhone(src.phone().trim());
-        if (src.email() != null) dst.setEmail(src.email().trim());
-        if (src.status() != null) dst.setStatus(src.status());
-        if (src.level() != null) dst.setLevel(src.level());
-        if (src.tags() != null) dst.setTags(src.tags());
-        if (src.education() != null) dst.setEducation(src.education());
-        if (src.department() != null) dst.setDepartment(departmentRepository.findById(src.department().id())
-                .orElseThrow(() -> new BizException("部门不存在")));
-        if (src.position() != null) dst.setPosition(positionRepository.findById(src.position().id())
-                .orElseThrow(() -> new BizException("岗位不存在")));
-        if (src.managerId() != null) {
-            if (src.managerId().equals(dst.getId()) || !employeeRepository.existsById(src.managerId())) {
-                throw new BizException("直属上级无效");
-            }
-            dst.setManagerId(src.managerId());
-        }
-        if (src.baseSalary() != null) dst.setBaseSalary(src.baseSalary());
-        if (src.hireDate() != null) dst.setHireDate(src.hireDate());
-        if (src.leaveDate() != null) dst.setLeaveDate(src.leaveDate());
-        if (dst.getLeaveDate() != null && dst.getHireDate() != null && dst.getLeaveDate().isBefore(dst.getHireDate())) {
-            throw new BizException("离职日期不能早于入职日期");
-        }
+        if (src.getName() != null) dst.setName(src.getName());
+        if (src.getGender() != null) dst.setGender(src.getGender());
+        if (src.getPhone() != null) dst.setPhone(src.getPhone());
+        if (src.getEmail() != null) dst.setEmail(src.getEmail());
+        if (src.getStatus() != null) dst.setStatus(src.getStatus());
+        if (src.getLevel() != null) dst.setLevel(src.getLevel());
+        if (src.getTags() != null) dst.setTags(src.getTags());
+        if (src.getGridCell() != null) dst.setGridCell(src.getGridCell());
+        if (src.getEducation() != null) dst.setEducation(src.getEducation());
+        if (src.getDepartment() != null) dst.setDepartment(src.getDepartment());
+        if (src.getPosition() != null) dst.setPosition(src.getPosition());
+        if (src.getManagerId() != null) dst.setManagerId(src.getManagerId());
+        if (src.getBaseSalary() != null) dst.setBaseSalary(src.getBaseSalary());
+        if (src.getHireDate() != null) dst.setHireDate(src.getHireDate());
+        if (src.getLeaveDate() != null) dst.setLeaveDate(src.getLeaveDate());
     }
 }

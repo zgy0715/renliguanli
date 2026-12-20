@@ -96,6 +96,52 @@ export interface TodoItem {
   dueTime: string
 }
 
+export interface UserAccount {
+  id: number
+  username: string
+  displayName: string
+  role: string
+  employeeId: number | null
+  status: number
+  lastLoginAt: string | null
+  createdAt: string | null
+}
+
+export interface OperationLogItem {
+  id: number
+  operatorId: number | null
+  operatorName: string
+  module: string
+  action: string
+  targetId: number | null
+  result: string | null
+  description: string
+  ip: string | null
+  createdAt: string
+}
+
+export interface LeaveItem {
+  id: number
+  employeeId: number
+  employeeNo: string
+  employeeName: string
+  department: string
+  position: string
+  type: string
+  startTime: string
+  endTime: string
+  days: number
+  reason: string
+  approverId: number | null
+  approverName: string
+  status: string
+  approverComment: string | null
+  decidedAt: string | null
+  createdAt: string
+  updatedAt: string
+  canDecide?: boolean
+}
+
 export interface ChartItem {
   name: string
   value: number

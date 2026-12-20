@@ -19,7 +19,23 @@ request.interceptors.request.use((config) => {
 
 // 响应拦截：统一处理错误
 request.interceptors.response.use(
-  (response) => {
+  async (response) => {
+    // 文件下载（blob）：若服务端返回 JSON 业务错误则解析并提示，否则直接返回文件流
+    if (response.config.responseType === 'blob') {
+      const blob = response.data as Blob
+      const contentType = blob.type || String(response.headers['content-type'] || '')
+      if (contentType.includes('application/json')) {
+        const text = await blob.text()
+        try {
+          const res = JSON.parse(text) as ApiResponse<unknown>
+          ElMessage.error(res.message || '下载失败')
+          return Promise.reject(new Error(res.message || '下载失败'))
+        } catch (e) {
+          if (!(e instanceof SyntaxError)) throw e
+        }
+      }
+      return blob as never
+    }
     const res = response.data as ApiResponse<unknown>
     if (res.code !== 0) {
       ElMessage.error(res.message || '请求失败')
@@ -34,13 +50,10 @@ request.interceptors.response.use(
   },
   (error) => {
     const status = error?.response?.status
-    const isLogin = String(error?.config?.url || '').includes('/auth/login')
-    if (status === 401 && !isLogin) {
+    if (status === 401) {
       localStorage.removeItem('hrms-token')
       ElMessage.error('登录已过期，请重新登录')
       window.location.href = '/login'
-    } else if (status === 401) {
-      ElMessage.error(error?.response?.data?.message || '用户名或密码错误')
     } else if (status === 403) {
       ElMessage.error('无权限访问该操作')
     } else {
@@ -63,6 +76,9 @@ export const http = {
   },
   delete<T = any>(url: string, params?: Record<string, unknown>): Promise<T> {
     return request.delete(url, { params }) as Promise<T>
+  },
+  blob(url: string): Promise<Blob> {
+    return request.get(url, { responseType: 'blob' }) as Promise<Blob>
   },
 }
 

@@ -8,8 +8,6 @@ import java.util.Optional;
 
 public interface PayrollRecordRepository extends JpaRepository<PayrollRecord, Long> {
 
-    boolean existsByEmployeeId(Long employeeId);
-
     List<PayrollRecord> findByPayMonthOrderByEmployeeIdAsc(String payMonth);
 
     Optional<PayrollRecord> findByEmployeeIdAndPayMonth(Long employeeId, String payMonth);
@@ -18,7 +16,13 @@ public interface PayrollRecordRepository extends JpaRepository<PayrollRecord, Lo
 
     List<PayrollRecord> findByEmployeeIdOrderByPayMonthDesc(Long employeeId);
 
-    List<PayrollRecord> findByEmployeeIdAndStatusOrderByPayMonthDesc(Long employeeId, String status);
-
     List<PayrollRecord> findByPayMonthInOrderByPayMonthAsc(List<String> months);
+
+    List<PayrollRecord> findByEmployeeIdAndPayMonthBetweenOrderByPayMonthAsc(
+            Long employeeId, String startMonth, String endMonth);
+
+    List<PayrollRecord> findByBatchIdOrderByEmployeeIdAsc(Long batchId);
+
+    boolean existsByEmployeeId(Long employeeId);
+    List<PayrollRecord> findByEmployeeIdAndStatusOrderByPayMonthDesc(Long employeeId, String status);
 }

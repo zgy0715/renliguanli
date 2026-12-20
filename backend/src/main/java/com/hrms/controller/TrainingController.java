@@ -7,6 +7,7 @@ import com.hrms.domain.training.TrainingCourse;
 import com.hrms.domain.training.TrainingRecord;
 import com.hrms.repository.TrainingCourseRepository;
 import com.hrms.repository.TrainingRecordRepository;
+import com.hrms.service.DataScopeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -24,6 +25,7 @@ public class TrainingController {
 
     private final TrainingCourseRepository courseRepository;
     private final TrainingRecordRepository recordRepository;
+    private final DataScopeService dataScopeService;
 
     @GetMapping("/courses")
     public ApiResponse<List<TrainingCourse>> courses() {
@@ -41,6 +43,10 @@ public class TrainingController {
         List<TrainingRecord> records = (employeeId == null)
                 ? recordRepository.findAll()
                 : recordRepository.findByEmployeeIdOrderByEnrolledAtDesc(employeeId);
+        if ("MANAGER".equals(SecurityUtil.currentUser().role())) {
+            DataScopeService.Scope scope = dataScopeService.current();
+            records = records.stream().filter(r -> scope.allows(r.getEmployeeId())).collect(Collectors.toList());
+        }
         Map<Long, String> courseNames = courseRepository.findAll().stream()
                 .collect(Collectors.toMap(TrainingCourse::getId, TrainingCourse::getName, (a, b) -> a));
         List<Map<String, Object>> rows = records.stream().map(r -> {

@@ -5,9 +5,12 @@ import type {
   DeptNode,
   EmployeeVO,
   KpiSummary,
+  LeaveItem,
   LoginResponse,
+  OperationLogItem,
   PageResult,
   TodoItem,
+  UserAccount,
 } from '@/types'
 
 // ==================== 认证 ====================
@@ -39,6 +42,8 @@ export const employeeApi = {
   create: (data: unknown) => http.post('/employees', data),
   update: (id: number, data: unknown) => http.put(`/employees/${id}`, data),
   remove: (id: number) => http.delete(`/employees/${id}`),
+  onboard: (data: Record<string, unknown>) => http.post('/employees/onboard', data),
+  lifecycle: (id: number, data: Record<string, unknown>) => http.post(`/employees/${id}/lifecycle`, data),
 }
 
 // ==================== 考勤 ====================
@@ -59,7 +64,12 @@ export const payrollApi = {
   payslip: (employeeId: number, month: string) =>
     http.get('/payroll/payslip', { employeeId, month }),
   calculate: (month: string) => http.post(`/payroll/calculate?month=${month}`),
-  /** 确认/发放：持久化单条薪酬状态 */
+  batches: (month?: string) => http.get('/payroll/batches', month ? { month } : undefined),
+  confirmBatch: (id: number) => http.post(`/payroll/batches/${id}/confirm`),
+  payBatch: (id: number) => http.post(`/payroll/batches/${id}/pay`),
+  rules: () => http.get('/payroll/rules'),
+  createRule: (data: Record<string, unknown>) => http.post('/payroll/rules', data),
+  /** 兼容旧版：仅无批次的演示记录可用 */
   updateStatus: (id: number, status: string) =>
     http.put(`/payroll/records/${id}/status?status=${encodeURIComponent(status)}`),
 }
@@ -101,27 +111,58 @@ export const trainingApi = {
 export const recruitmentApi = {
   candidates: (params?: Record<string, unknown>) => http.get('/recruitment/candidates', params),
   jobs: () => http.get('/recruitment/jobs'),
-  updateStatus: (id: number, status: string) =>
-    http.put(`/recruitment/candidates/${id}/status?status=${encodeURIComponent(status)}`),
+  updateStatus: (id: number, status: string, note?: string) =>
+    http.put(`/recruitment/candidates/${id}/status?status=${encodeURIComponent(status)}${note ? `&note=${encodeURIComponent(note)}` : ''}`),
+  convert: (id: number, data: Record<string, unknown>) =>
+    http.post(`/recruitment/candidates/${id}/convert`, data),
+  stages: (id: number) => http.get(`/recruitment/candidates/${id}/stages`),
 }
 
 // ==================== 自助服务 ====================
 export const selfServiceApi = {
   profile: () => http.get('/self-service/profile'),
   leaveBalance: () => http.get('/self-service/leave-balance'),
-  payslip: (month: string) => http.get(`/self-service/payslips/${month}`),
   payslips: () => http.get('/self-service/payslips'),
+  payslipDetail: (month: string) => http.get<Record<string, any>>(`/self-service/payslips/${month}`),
   certificates: () => http.get('/self-service/certificates'),
   applyCertificate: (type: string, purpose: string) =>
-    http.post(`/self-service/certificates?type=${encodeURIComponent(type)}&purpose=${encodeURIComponent(purpose)}`),
+    http.post(`/self-service/certificates?type=${type}&purpose=${encodeURIComponent(purpose)}`),
   myAttendance: (month?: string) => http.get('/self-service/attendance', { month }),
   myPerformance: () => http.get('/self-service/performance'),
+  leaves: () => http.get<LeaveItem[]>('/self-service/leaves'),
+  applyLeave: (data: { type: string; startTime: string; endTime: string; reason: string }) =>
+    http.post<LeaveItem>('/self-service/leaves', data),
+  cancelLeave: (id: number) => http.post(`/self-service/leaves/${id}/cancel`),
+  downloadCertificate: (id: number) => http.blob(`/self-service/certificates/${id}/download`),
+}
+
+// ==================== 审批中心 ====================
+export const approvalApi = {
+  leaves: (status?: string) => http.get<LeaveItem[]>('/approvals/leaves', status ? { status } : undefined),
+  approve: (id: number, comment: string) =>
+    http.post<LeaveItem>(`/approvals/leaves/${id}/approve`, { comment }),
+  reject: (id: number, comment: string) =>
+    http.post<LeaveItem>(`/approvals/leaves/${id}/reject`, { comment }),
+  certificates: (status?: string) => http.get('/approvals/certificates', status ? { status } : undefined),
+  approveCertificate: (id: number, comment: string) =>
+    http.post(`/approvals/certificates/${id}/approve`, { comment }),
+  rejectCertificate: (id: number, comment: string) =>
+    http.post(`/approvals/certificates/${id}/reject`, { comment }),
+  downloadCertificate: (id: number) => http.blob(`/approvals/certificates/${id}/download`),
 }
 
 // ==================== 系统 ====================
 export const systemApi = {
-  users: () => http.get('/system/users'),
-  logs: () => http.get('/system/logs'),
+  users: () => http.get<UserAccount[]>('/system/users'),
+  createUser: (data: { username: string; password: string; displayName: string; role: string; employeeId?: number | null }) =>
+    http.post<UserAccount>('/system/users', data),
+  updateUserStatus: (id: number, status: number) =>
+    http.put<UserAccount>(`/system/users/${id}/status?status=${status}`),
+  updateUserRole: (id: number, role: string) =>
+    http.put<UserAccount>(`/system/users/${id}/role?role=${encodeURIComponent(role)}`),
+  resetPassword: (id: number, password: string) =>
+    http.post(`/system/users/${id}/reset-password`, { password }),
+  logs: (params: Record<string, unknown>) => http.get<PageResult<OperationLogItem>>('/system/logs', params),
   dicts: (type?: string) => http.get('/system/dicts', { type }),
 }
 

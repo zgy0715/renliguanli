@@ -6,8 +6,9 @@
         <p class="page-subtitle">全生命周期电子档案 · 一档到底</p>
       </div>
       <div class="flex gap-8">
-        <el-button @click="exportCsv" :icon="Download">导出当前页</el-button>
-        <el-button v-if="canWrite" type="primary" :icon="Plus" @click="openCreate">新增员工</el-button>
+        <el-button @click="exportCsv" :icon="Download">导出</el-button>
+        <el-button v-if="canWrite" type="primary" :icon="Plus" @click="openOnboard">入职办理</el-button>
+        <el-button v-if="canWrite" @click="openCreate">快速新增</el-button>
       </div>
     </div>
 
@@ -85,13 +86,14 @@
             <el-tag v-for="t in (row.tags || '').split(',').filter(Boolean)" :key="t" size="small" effect="light" class="tag-item">{{ t }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="canWrite" prop="baseSalary" label="月薪(元)" width="110" align="right">
+        <el-table-column prop="baseSalary" label="月薪(元)" width="110" align="right">
           <template #default="{ row }">{{ row.baseSalary?.toLocaleString() }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDetail(row)">详情</el-button>
             <el-button v-if="canWrite" link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="canWrite && row.status !== 'LEFT'" link type="warning" size="small" @click="openLifecycle(row)">异动</el-button>
             <el-popconfirm v-if="canWrite" title="确认删除该员工档案？" @confirm="remove(row)">
               <template #reference>
                 <el-button link type="danger" size="small">删除</el-button>
@@ -100,15 +102,13 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="loadError ? '加载失败，请重试' : '暂无员工数据'" :image-size="80">
-            <el-button v-if="loadError" @click="loadData()">重新加载</el-button>
-          </el-empty>
+          <el-empty description="暂无员工数据" :image-size="80" />
         </template>
       </el-table>
       <div class="pagination">
         <el-pagination
           v-model:current-page="query.page"
-          v-model:page-size="query.size"
+          :page-size="query.size"
           :total="total"
           layout="total, prev, pager, next, sizes"
           :page-sizes="[10, 20, 50]"
@@ -186,57 +186,163 @@
     </el-drawer>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" v-model="editVisible" :title="editForm.id ? '编辑员工' : '新增员工'" width="600px">
-      <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="90px">
+    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑员工' : '新增员工'" width="600px">
+      <el-form :model="editForm" label-width="90px">
         <el-row :gutter="16">
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="姓名" prop="name"><el-input v-model="editForm.name" /></el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="工号" prop="employeeNo"><el-input v-model="editForm.employeeNo" /></el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="手机号"><el-input v-model="editForm.phone" /></el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="性别">
+          <el-col :span="12"><el-form-item label="姓名" required><el-input v-model="editForm.name" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="工号" required><el-input v-model="editForm.employeeNo" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="手机号"><el-input v-model="editForm.phone" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="性别">
             <el-select v-model="editForm.gender" style="width: 100%">
               <el-option label="男" value="MALE" />
               <el-option label="女" value="FEMALE" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="部门">
-            <el-tree-select v-model="editForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly style="width: 100%" />
+          <el-col :span="12"><el-form-item label="部门">
+            <el-tree-select v-model="editForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly clearable style="width: 100%" />
           </el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="职级">
+          <el-col :span="12"><el-form-item label="职级">
             <el-select v-model="editForm.level" style="width: 100%">
               <el-option v-for="l in levels" :key="l" :label="l" :value="l" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="学历">
+          <el-col :span="12"><el-form-item label="学历">
             <el-select v-model="editForm.education" style="width: 100%">
               <el-option v-for="e in ['博士', '硕士', '本科', '大专', '高中']" :key="e" :label="e" :value="e" />
             </el-select>
           </el-form-item></el-col>
-          <el-col :xs="24" :sm="12" :lg="12"><el-form-item label="月薪(元)" prop="baseSalary"><el-input-number v-model="editForm.baseSalary" :min="0" :precision="2" :step="500" style="width: 100%" /></el-form-item></el-col>
-          <el-col :xs="24" :sm="24" :lg="24"><el-form-item label="入职日期" prop="hireDate"><el-date-picker v-model="editForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="月薪(元)"><el-input-number v-model="editForm.baseSalary" :min="0" :step="500" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="24"><el-form-item label="入职日期"><el-date-picker v-model="editForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>
-        <el-button :disabled="saving" @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="saveEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 入职办理 -->
+    <el-dialog v-model="onboardVisible" title="入职办理" width="640px">
+      <el-form label-width="96px">
+        <el-row :gutter="16">
+          <el-col :span="12"><el-form-item label="工号" required><el-input v-model="onboardForm.employeeNo" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="姓名" required><el-input v-model="onboardForm.name" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="手机号"><el-input v-model="onboardForm.phone" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="邮箱"><el-input v-model="onboardForm.email" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="性别">
+            <el-select v-model="onboardForm.gender" style="width: 100%">
+              <el-option label="男" value="MALE" /><el-option label="女" value="FEMALE" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="学历">
+            <el-select v-model="onboardForm.education" style="width: 100%">
+              <el-option v-for="e in ['博士', '硕士', '本科', '大专', '高中']" :key="e" :label="e" :value="e" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="部门" required>
+            <el-tree-select v-model="onboardForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly style="width: 100%" @change="onboardForm.positionId = undefined" />
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="岗位" required>
+            <el-select v-model="onboardForm.positionId" style="width: 100%">
+              <el-option v-for="p in positionsFor(onboardForm.departmentId)" :key="p.id" :label="p.name" :value="p.id" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="职级">
+            <el-select v-model="onboardForm.level" style="width: 100%">
+              <el-option v-for="l in levels" :key="l" :label="l" :value="l" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="直属上级ID"><el-input-number v-model="onboardForm.managerId" :min="1" :controls="false" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="基本工资"><el-input-number v-model="onboardForm.baseSalary" :min="0" :step="500" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="入职日期" required><el-date-picker v-model="onboardForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="合同类型">
+            <el-select v-model="onboardForm.contractType" style="width: 100%">
+              <el-option label="固定期限" value="固定期限" /><el-option label="无固定期限" value="无固定期限" /><el-option label="实习" value="实习" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="合同到期日"><el-date-picker v-model="onboardForm.contractEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="账号用户名"><el-input v-model="onboardForm.username" placeholder="可选，创建员工自助账号" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="初始密码"><el-input v-model="onboardForm.password" type="password" show-password placeholder="至少 6 位" /></el-form-item></el-col>
+        </el-row>
+      </el-form>
+      <div class="dialog-tip">入职将同时创建员工档案、劳动合同与入职异动记录；填写用户名和密码时同步创建员工自助账号。</div>
+      <template #footer>
+        <el-button @click="onboardVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitOnboard">确认入职</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 员工异动 -->
+    <el-dialog v-model="lifecycleVisible" :title="`办理异动 · ${lifecycleEmployee?.name || ''}`" width="560px">
+      <el-form label-width="96px">
+        <el-form-item label="异动类型" required>
+          <el-select v-model="lifecycleForm.type" style="width: 100%">
+            <el-option label="调岗" value="TRANSFER" />
+            <el-option label="晋升" value="PROMOTE" />
+            <el-option label="转正" value="REGULAR" />
+            <el-option label="调薪" value="SALARY" />
+            <el-option label="离职" value="LEAVE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="生效日期" required>
+          <el-date-picker v-model="lifecycleForm.effectiveDate" type="date" value-format="YYYY-MM-DD" :clearable="false" style="width: 100%" />
+        </el-form-item>
+        <template v-if="lifecycleForm.type === 'TRANSFER'">
+          <el-form-item label="目标部门">
+            <el-tree-select v-model="lifecycleForm.toDeptId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly clearable style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="目标岗位">
+            <el-select v-model="lifecycleForm.toPositionId" clearable style="width: 100%">
+              <el-option v-for="p in positionsFor(lifecycleForm.toDeptId || lifecycleEmployee?.departmentId)" :key="p.id" :label="p.name" :value="p.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="目标职级">
+            <el-select v-model="lifecycleForm.toLevel" clearable style="width: 100%">
+              <el-option v-for="l in levels" :key="l" :label="l" :value="l" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="新直属上级ID"><el-input-number v-model="lifecycleForm.targetManagerId" :min="1" :controls="false" style="width: 100%" /></el-form-item>
+        </template>
+        <template v-else-if="lifecycleForm.type === 'PROMOTE'">
+          <el-form-item label="新职级">
+            <el-select v-model="lifecycleForm.toLevel" clearable style="width: 100%">
+              <el-option v-for="l in levels" :key="l" :label="l" :value="l" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="新岗位">
+            <el-select v-model="lifecycleForm.toPositionId" clearable style="width: 100%">
+              <el-option v-for="p in positionsFor(lifecycleEmployee?.departmentId)" :key="p.id" :label="p.name" :value="p.id" />
+            </el-select>
+          </el-form-item>
+        </template>
+        <el-form-item v-else-if="lifecycleForm.type === 'SALARY'" label="新基本工资" required>
+          <el-input-number v-model="lifecycleForm.newBaseSalary" :min="0" :step="500" style="width: 100%" />
+        </el-form-item>
+        <el-alert v-if="lifecycleForm.type === 'LEAVE'" type="warning" :closable="false" show-icon
+          title="离职将停用绑定账号并使现有登录失效、交接名下待办、终止劳动合同，且不可逆。" style="margin-bottom: 14px" />
+        <el-form-item label="原因说明" :required="lifecycleForm.type === 'LEAVE'">
+          <el-input v-model="lifecycleForm.reason" type="textarea" :rows="2" maxlength="256" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="lifecycleVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitLifecycle">确认办理</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { FormInstance, FormRules } from 'element-plus'
-import { downloadCsv } from '@/utils/csv'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Download, Plus } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { employeeApi, orgApi } from '@/api'
+import { employeeApi, orgApi, positionApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import type { DeptNode, EmployeeVO } from '@/types'
 
 const loading = ref(false)
-const loadError = ref(false)
 const rows = ref<EmployeeVO[]>([])
 const total = ref(0)
 const tags = ref<string[]>([])
@@ -263,18 +369,23 @@ const detail = ref<any>(null)
 const detailMap = ref<Record<string, any>>({})
 const detailTab = ref('basic')
 
-const editFormRef = ref<FormInstance>()
-const saving = ref(false)
-const editRules: FormRules = {
-  name: [{ required: true, whitespace: true, message: '请输入姓名', trigger: 'blur' }, { max: 64, message: '姓名最多 64 字', trigger: 'blur' }],
-  employeeNo: [{ required: true, whitespace: true, message: '请输入工号', trigger: 'blur' }, { max: 32, message: '工号最多 32 字', trigger: 'blur' }],
-  hireDate: [{ required: true, message: '请选择入职日期', trigger: 'change' }],
-  baseSalary: [{ type: 'number', min: 0, message: '请输入不小于 0 的月薪', trigger: 'change' }],
-}
 const editVisible = ref(false)
 const editForm = reactive<any>({})
+const positions = ref<any[]>([])
+const submitting = ref(false)
+
+const onboardVisible = ref(false)
+const onboardForm = reactive<any>({})
+const lifecycleVisible = ref(false)
+const lifecycleEmployee = ref<any>(null)
+const lifecycleForm = reactive<any>({})
 
 const levels = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']
+
+function positionsFor(deptId?: number) {
+  if (!deptId) return positions.value
+  return positions.value.filter((p) => !p.deptId || p.deptId === deptId)
+}
 
 const avatarColors = ['#2f6bf0', '#23c17f', '#f59f00', '#f53f3f', '#7b61ff', '#00b8d9', '#e864a8', '#2d7d46']
 function avatarColor(id: number) {
@@ -282,14 +393,11 @@ function avatarColor(id: number) {
 }
 
 function typeText(t: string) {
-  const map: Record<string, string> = { TRANSFER: '调岗', PROMOTE: '晋升', REGULAR: '转正', SALARY: '调薪', LEAVE: '离职' }
+  const map: Record<string, string> = { ONBOARD: '入职', TRANSFER: '调岗', PROMOTE: '晋升', REGULAR: '转正', SALARY: '调薪', LEAVE: '离职' }
   return map[t] || t
 }
 
-let searchSequence = 0
 async function loadData(page = query.page) {
-  const sequence = ++searchSequence
-  loadError.value = false
   query.page = page
   loading.value = true
   try {
@@ -299,7 +407,6 @@ async function loadData(page = query.page) {
       page: query.page,
       size: query.size,
     })
-    if (sequence !== searchSequence) return
     rows.value = res.list
     total.value = res.total
     // 全局搜索跳转：带 ?id= 直达员工详情（目标可能不在当前页，按 id 直接拉取），打开后清空 query 防重复
@@ -308,10 +415,8 @@ async function loadData(page = query.page) {
       openDetailById(Number(qid))
       router.replace({ path: '/personnel/employees' })
     }
-  } catch {
-    if (sequence === searchSequence) { loadError.value = true; rows.value = []; total.value = 0 }
   } finally {
-    if (sequence === searchSequence) loading.value = false
+    loading.value = false
   }
 }
 
@@ -324,27 +429,23 @@ function resetQuery() {
   loadData(1)
 }
 
-async function openDetail(row: EmployeeVO) { await openDetailById(row.id) }
-
-async function openDetailById(id: number) {
-  detail.value = null
-  detailMap.value = {}
+async function openDetail(row: EmployeeVO) {
+  detail.value = row
   detailTab.value = 'basic'
-  try {
-    const res = await employeeApi.detail(id)
-    detail.value = res.employee
-    detailMap.value = res
-    detailVisible.value = true
-  } catch { /* Request interceptor reports the error. */ }
+  detailVisible.value = true
+  const res = await employeeApi.detail(row.id)
+  detail.value = res.employee
+  detailMap.value = res
 }
 
-watch(() => route.query.id, id => {
-  if (id && Number.isInteger(Number(id)) && Number(id) > 0) {
-    openDetailById(Number(id))
-    router.replace({ path: route.path })
-  }
-})
-watch(editVisible, async visible => { if (visible) { await nextTick(); editFormRef.value?.clearValidate() } })
+/** 按 id 直达详情（全局搜索跳转用，目标员工可能不在当前列表页） */
+async function openDetailById(id: number) {
+  detailTab.value = 'basic'
+  detailVisible.value = true
+  const res = await employeeApi.detail(id)
+  detail.value = res.employee
+  detailMap.value = res
+}
 
 function openCreate() {
   Object.assign(editForm, {
@@ -364,20 +465,23 @@ function openEdit(row: EmployeeVO) {
 }
 
 async function saveEdit() {
-  if (saving.value || !await editFormRef.value?.validate().catch(() => false)) return
-  saving.value = true
+  if (submitting.value) return
+  if (!editForm.name.trim()) return ElMessage.warning('请填写姓名')
+  if (!editForm.employeeNo.trim()) return ElMessage.warning('请填写工号')
+  if (!editForm.hireDate) return ElMessage.warning('请选择入职日期')
+  const payload = {
+    name: editForm.name,
+    employeeNo: editForm.employeeNo,
+    phone: editForm.phone,
+    gender: editForm.gender,
+    level: editForm.level,
+    education: editForm.education,
+    baseSalary: editForm.baseSalary,
+    hireDate: editForm.hireDate,
+    department: editForm.departmentId ? { id: editForm.departmentId } : null,
+  }
+  submitting.value = true
   try {
-    const payload = {
-      name: editForm.name,
-      employeeNo: editForm.employeeNo,
-      phone: editForm.phone,
-      gender: editForm.gender,
-      level: editForm.level,
-      education: editForm.education,
-      baseSalary: editForm.baseSalary,
-      hireDate: editForm.hireDate,
-      department: editForm.departmentId ? { id: editForm.departmentId } : null,
-    }
     if (editForm.id) {
       await employeeApi.update(editForm.id, payload)
       ElMessage.success('保存成功')
@@ -386,37 +490,121 @@ async function saveEdit() {
       ElMessage.success('新增成功')
     }
     editVisible.value = false
-    await loadData()
-  } catch {
-    // The request interceptor displays the error; keep entered values for correction.
+    loadData()
   } finally {
-    saving.value = false
+    submitting.value = false
+  }
+}
+
+function openOnboard() {
+  const today = new Date().toISOString().slice(0, 10)
+  Object.assign(onboardForm, {
+    employeeNo: '', name: '', phone: '', email: '', gender: 'MALE', education: '本科',
+    departmentId: undefined, positionId: undefined, level: 'P2', managerId: undefined,
+    baseSalary: 8000, hireDate: today, contractType: '固定期限', contractEndDate: '',
+    username: '', password: '',
+  })
+  onboardVisible.value = true
+}
+
+async function submitOnboard() {
+  if (submitting.value) return
+  const f = onboardForm
+  if (!f.employeeNo.trim() || !f.name.trim()) return ElMessage.warning('请填写工号和姓名')
+  if (!f.departmentId) return ElMessage.warning('请选择部门')
+  if (!f.positionId) return ElMessage.warning('请选择岗位')
+  if (!f.hireDate) return ElMessage.warning('请选择入职日期')
+  if ((f.username && !f.password) || (!f.username && f.password)) return ElMessage.warning('用户名和密码需同时填写')
+  submitting.value = true
+  try {
+    await employeeApi.onboard({
+      employeeNo: f.employeeNo.trim(), name: f.name.trim(), phone: f.phone || null, email: f.email || null,
+      gender: f.gender, education: f.education, departmentId: f.departmentId, positionId: f.positionId,
+      level: f.level, managerId: f.managerId || null, baseSalary: f.baseSalary, hireDate: f.hireDate,
+      contractType: f.contractType, contractEndDate: f.contractEndDate || null,
+      username: f.username || null, password: f.password || null,
+    })
+    ElMessage.success('入职办理完成')
+    onboardVisible.value = false
+    await loadData(1)
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openLifecycle(row: EmployeeVO) {
+  lifecycleEmployee.value = row
+  Object.assign(lifecycleForm, {
+    type: row.status === 'PROBATION' ? 'REGULAR' : 'TRANSFER',
+    effectiveDate: new Date().toISOString().slice(0, 10),
+    toDeptId: undefined, toPositionId: undefined, toLevel: '',
+    targetManagerId: undefined, newBaseSalary: row.baseSalary, reason: '',
+  })
+  lifecycleVisible.value = true
+}
+
+async function submitLifecycle() {
+  if (!lifecycleEmployee.value || submitting.value) return
+  const f = lifecycleForm
+  if (!f.effectiveDate) return ElMessage.warning('请选择生效日期')
+  if (f.type === 'LEAVE') {
+    if (!f.reason.trim()) return ElMessage.warning('请填写离职原因')
+    try {
+      await ElMessageBox.confirm(`确认办理 ${lifecycleEmployee.value.name} 的离职？将停用其账号并交接待办。`, '办理离职', { type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  if (f.type === 'SALARY' && (f.newBaseSalary === undefined || f.newBaseSalary === null)) {
+    return ElMessage.warning('请填写新基本工资')
+  }
+  submitting.value = true
+  try {
+    await employeeApi.lifecycle(lifecycleEmployee.value.id, {
+      type: f.type,
+      effectiveDate: f.effectiveDate,
+      reason: f.reason.trim() || null,
+      toDeptId: f.toDeptId || null,
+      toPositionId: f.toPositionId || null,
+      toLevel: f.toLevel || null,
+      targetManagerId: f.targetManagerId || null,
+      newBaseSalary: f.type === 'SALARY' ? f.newBaseSalary : null,
+    })
+    ElMessage.success('异动已办理')
+    lifecycleVisible.value = false
+    await loadData()
+    if (detailVisible.value && detail.value?.id === lifecycleEmployee.value.id) {
+      await openDetailById(lifecycleEmployee.value.id)
+    }
+  } finally {
+    submitting.value = false
   }
 }
 
 async function remove(row: EmployeeVO) {
-  try {
-    await employeeApi.remove(row.id)
-    ElMessage.success('已删除')
-    await loadData()
-  } catch { /* Historical records remain visible when deletion is refused. */ }
+  await employeeApi.remove(row.id)
+  ElMessage.success('已删除')
+  loadData()
 }
 
 function exportCsv() {
-  const headers = ['工号', '姓名', '性别', '部门', '职位', '职级', '学历', '入职日期', '状态']
-  if (canWrite.value) headers.push('月薪')
-  downloadCsv('员工档案-当前页.csv', headers, rows.value.map(r => {
-    const row: unknown[] = [r.employeeNo, r.name, r.gender === 'MALE' ? '男' : '女', r.departmentName, r.positionName, r.level, r.education, r.hireDate, r.status]
-    if (canWrite.value) row.push(r.baseSalary)
-    return row
-  }))
+  const headers = ['工号', '姓名', '性别', '部门', '职位', '职级', '学历', '入职日期', '状态', '月薪']
+  const lines = rows.value.map((r) => [r.employeeNo, r.name, r.gender === 'MALE' ? '男' : '女', r.departmentName, r.positionName, r.level, r.education, r.hireDate, r.status, r.baseSalary].join(','))
+  const csv = '﻿' + [headers.join(','), ...lines].join('\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = '员工档案.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
   ElMessage.success('已导出当前页数据')
 }
 
 onMounted(async () => {
-  const [tree, tagList] = await Promise.all([orgApi.tree(), employeeApi.tags()])
+  const [tree, tagList, posList] = await Promise.all([orgApi.tree(), employeeApi.tags(), positionApi.list()])
   deptTree.value = tree
   tags.value = tagList
+  positions.value = posList as any[]
   loadData(1)
 })
 </script>
@@ -484,5 +672,12 @@ onMounted(async () => {
   font-size: 13px;
   color: var(--hrms-text-3);
   margin-top: 4px;
+}
+
+.dialog-tip {
+  font-size: 12px;
+  color: var(--hrms-text-3);
+  line-height: 1.6;
+  padding-left: 96px;
 }
 </style>

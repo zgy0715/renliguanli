@@ -1,7 +1,5 @@
 package com.hrms.service;
 
-import com.hrms.common.AttendanceMetrics;
-
 import com.hrms.common.SecurityUtil;
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.employee.Employee;
@@ -79,6 +77,10 @@ public class AssistantService {
         if (containsAny(q, "帮助", "能做什么", "你会什么", "有什么功能", "怎么用", "支持哪些", "指南", "help")) return help();
         // 个人相关（先于通用薪资/绩效，保证「我的工资」命中个人）
         if (containsAny(q, "我的", "我这个", "我最近", "我自己")) return personal(q, user);
+        // 主管仅开放团队概览（summary 已按管理链过滤）与帮助；其余公司级分析需 HR/管理员
+        if ("MANAGER".equals(user.role()) && !containsAny(q, "在职", "多少人", "公司规模", "总人数", "有几个", "团队")) {
+            return managerScopeDenied();
+        }
         // 员工角色收敛：管理端分析数据（招聘/绩效/人效/人才盘点/结构/趋势/全司考勤/培训统计等）
         // 仅对 HR / 管理者开放，员工提问时降级为友好提示（公司规模、组织架构、个人自助不受限）
         if ("EMPLOYEE".equals(user.role()) && containsAny(q,
@@ -375,8 +377,14 @@ public class AssistantService {
 
     private AssistantReply financialDenied() {
         return AssistantReply.text("RBAC_DENIED",
-                "抱歉，薪酬与成本数据仅对 HR / 管理者开放。如有疑问，可以咨询人力资源部，或让我帮你看看「我的工资」「我的绩效」。",
+                "抱歉，薪酬与成本数据仅对 HR / 管理员开放。如有疑问，可以咨询人力资源部，或让我帮你看看「我的工资」「我的绩效」。",
                 List.of("我的工资", "我的绩效", "我的考勤"));
+    }
+
+    private AssistantReply managerScopeDenied() {
+        return AssistantReply.text("RBAC_DENIED",
+                "主管账号的数据范围仅限本人及管理链下属：团队概览可使用工作台、考勤、绩效等页面，公司级经营分析需 HR / 管理员权限。",
+                List.of("现在在职多少人", "我的考勤", "我的绩效"));
     }
 
     private AssistantReply managementDenied() {
@@ -543,11 +551,11 @@ public class AssistantService {
     }
 
     private AssistantReply mySalary(Long empId) {
-        PayrollRecord p = payrollRepository.findByEmployeeIdAndStatusOrderByPayMonthDesc(empId, "PAID")
-                .stream().findFirst().orElse(null);
-        if (p == null) return AssistantReply.text("PERSONAL", "你还没有已发布的工资条，请在「员工自助」查看或联系 HR。",
+        String month = YearMonth.now().format(MONTH_FMT);
+        PayrollRecord p = payrollRepository.findByEmployeeIdAndPayMonth(empId, month).orElse(null);
+        if (p == null) return AssistantReply.text("PERSONAL",
+                String.format("本月（%s）工资条尚未生成，可到「薪酬福利」查看历史工资条。", month),
                 List.of("我的考勤", "我的绩效"));
-        String month = p.getPayMonth();
         return AssistantReply.text("PERSONAL",
                 String.format("你 %s 的工资条：应发 **%s** 元，扣减 **%s** 元，实发 **%s** 元。",
                         month, fmtMoney(p.getGrossAmount() == null ? 0 : p.getGrossAmount().doubleValue()),
@@ -566,7 +574,9 @@ public class AssistantService {
 
     private double myAttendanceRate(Long empId) {
         List<AttendanceRecord> recs = attendanceRepository.findByEmployeeIdAndWorkDateBetweenOrderByWorkDateAsc(empId, LocalDate.now().minusMonths(3), LocalDate.now());
-        return AttendanceMetrics.rate(recs);
+        if (recs.isEmpty()) return 100;
+        long abnormal = recs.stream().filter(r -> "ABSENT".equals(r.getStatus()) || "LATE".equals(r.getStatus())).count();
+        return round1(100 - abnormal * 100.0 / recs.size());
     }
 
     // ==================== 图表与表格构建 ====================
@@ -693,7 +703,8 @@ public class AssistantService {
     // ==================== 工具 ====================
 
     private boolean canSeeFinancial(LoginUser user) {
-        return !"EMPLOYEE".equals(user.role());
+        // 薪资/成本属敏感数据，仅 ADMIN/HR 可查看；主管仅能通过数据范围内的看板查看团队数据
+        return "ADMIN".equals(user.role()) || "HR".equals(user.role());
     }
 
     private boolean containsAny(String q, String... keys) {

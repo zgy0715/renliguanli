@@ -18,9 +18,6 @@ public class Candidate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Version
-    private Long version;
-
     @Column(length = 64, nullable = false)
     private String name;
 
@@ -58,6 +55,12 @@ public class Candidate {
     /** 备注 */
     @Column(length = 256)
     private String remark;
+
+    /** 关联招聘需求 */
+    private Long jobId;
+
+    /** 已转入职的员工 ID（防止重复转员工） */
+    private Long convertedEmployeeId;
 
     private LocalDateTime createdAt;
 }

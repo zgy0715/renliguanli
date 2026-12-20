@@ -25,12 +25,13 @@ public class JwtUtil {
         this.expire = expire;
     }
 
-    public String generate(Long userId, String username, String role, Long employeeId) {
+    public String generate(Long userId, String username, String role, Long employeeId, Integer tokenVersion) {
         Date now = new Date();
         var builder = Jwts.builder()
                 .subject(username)
                 .claim("uid", userId)
                 .claim("role", role)
+                .claim("tv", tokenVersion == null ? 0 : tokenVersion)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expire))
                 .signWith(key);

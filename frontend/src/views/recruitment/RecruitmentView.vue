@@ -9,7 +9,7 @@
 
     <!-- 需求列表 -->
     <el-row :gutter="16" class="mb-16">
-      <el-col :xs="12" :sm="8" :lg="6" v-for="job in jobs" :key="job.id">
+      <el-col :span="6" v-for="job in jobs" :key="job.id">
         <div class="hrms-card job-card">
           <div class="job-head">
             <span class="job-title">{{ job.title }}</span>
@@ -54,10 +54,15 @@
               <el-rate :model-value="Math.round((c.resumeScore || 0) / 20)" :max="5" disabled size="small" />
             </div>
             <div class="cand-meta">{{ c.education }} · {{ c.workYears }}年经验 · {{ c.channel }}</div>
-            <div v-if="canWrite" class="cand-actions">
-              <el-button v-for="a in nextActions[col.status] || []" :key="a.status" link size="small" :type="a.type" :disabled="moving.has(c.id)" @click.stop="moveCandidate(c, a.status)">
+            <div class="cand-actions">
+              <el-button v-for="a in nextActions[col.status] || []" :key="a.status" link size="small" :type="a.type" @click.stop="moveCandidate(c, a.status)">
                 {{ a.label }}
               </el-button>
+              <el-button
+                v-if="['Offer', '入职'].includes(col.status) && !c.convertedEmployeeId"
+                link size="small" type="success" @click.stop="openConvert(c)"
+              >转为员工</el-button>
+              <el-tag v-if="c.convertedEmployeeId" size="small" type="success" effect="plain" style="margin-left: 4px">已转员工</el-tag>
             </div>
           </div>
           <div class="cand-empty" v-if="!grouped(col.status).length">暂无候选人</div>
@@ -83,22 +88,69 @@
           <el-descriptions-item label="招聘渠道">{{ selected.channel }}</el-descriptions-item>
           <el-descriptions-item label="申请日期">{{ selected.applyDate }}</el-descriptions-item>
           <el-descriptions-item label="简历评分">{{ selected.resumeScore }} 分</el-descriptions-item>
+          <el-descriptions-item label="关联需求">{{ jobTitle(selected.jobId) }}</el-descriptions-item>
+          <el-descriptions-item label="关联员工">{{ selected.convertedEmployeeId ? `#${selected.convertedEmployeeId}` : '-' }}</el-descriptions-item>
           <el-descriptions-item label="备注">{{ selected.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
+        <el-button style="margin-top: 14px" size="small" @click="openStages(selected)">查看流转记录</el-button>
       </template>
     </el-drawer>
+
+    <!-- 候选人转员工 -->
+    <el-dialog v-model="convertVisible" :title="`候选人转为员工 · ${convertCandidate?.name || ''}`" width="600px">
+      <el-form label-width="96px">
+        <el-row :gutter="16">
+          <el-col :span="12"><el-form-item label="工号" required><el-input v-model="convertForm.employeeNo" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="职级">
+            <el-select v-model="convertForm.level" style="width: 100%">
+              <el-option v-for="l in ['P1','P2','P3','P4','P5','P6','P7','P8','M1','M2','M3']" :key="l" :label="l" :value="l" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="部门" required>
+            <el-tree-select v-model="convertForm.departmentId" :data="deptTree" :props="{ label: 'name', children: 'children', value: 'id' }" check-strictly style="width: 100%" @change="convertForm.positionId = undefined" />
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="岗位" required>
+            <el-select v-model="convertForm.positionId" style="width: 100%">
+              <el-option v-for="p in positionsFor(convertForm.departmentId)" :key="p.id" :label="p.name" :value="p.id" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="直属上级ID"><el-input-number v-model="convertForm.managerId" :min="1" :controls="false" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="基本工资"><el-input-number v-model="convertForm.baseSalary" :min="0" :step="500" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="入职日期" required><el-date-picker v-model="convertForm.hireDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="合同类型">
+            <el-select v-model="convertForm.contractType" style="width: 100%">
+              <el-option label="固定期限" value="固定期限" /><el-option label="无固定期限" value="无固定期限" /><el-option label="实习" value="实习" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="合同到期日"><el-date-picker v-model="convertForm.contractEndDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+        </el-row>
+      </el-form>
+      <div class="dialog-tip">转为员工将创建员工档案、合同与入职异动记录；同一候选人只能转入一次，并回写关联招聘需求的已入职人数。</div>
+      <template #footer>
+        <el-button @click="convertVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitConvert">确认转入职</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 流转记录 -->
+    <el-dialog v-model="stageVisible" :title="`阶段流转记录 · ${stageCandidate?.name || ''}`" width="560px">
+      <el-table :data="stageRows" size="small" empty-text="暂无流转记录">
+        <el-table-column label="阶段变化" min-width="150">
+          <template #default="{ row }">{{ row.fromStatus || '新建' }} → {{ row.toStatus }}</template>
+        </el-table-column>
+        <el-table-column prop="note" label="说明" min-width="160" show-overflow-tooltip />
+        <el-table-column label="时间" width="150">
+          <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import type { ButtonProps } from 'element-plus'
-import { recruitmentApi } from '@/api'
-import { useAuthStore } from '@/stores/auth'
-const authStore = useAuthStore()
-const canWrite = computed(() => ['ADMIN', 'HR'].includes(authStore.user?.role || ''))
-const moving = ref(new Set<number>())
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { recruitmentApi, orgApi, positionApi } from '@/api'
 
 const jobs = ref<any[]>([])
 const candidates = ref<any[]>([])
@@ -106,6 +158,28 @@ const allCandidates = ref<any[]>([])
 const channelFilter = ref('')
 const selected = ref<any>(null)
 const detailVisible = ref(false)
+const deptTree = ref<any[]>([])
+const positions = ref<any[]>([])
+const convertVisible = ref(false)
+const convertCandidate = ref<any>(null)
+const convertForm = reactive<any>({})
+const submitting = ref(false)
+const stageVisible = ref(false)
+const stageCandidate = ref<any>(null)
+const stageRows = ref<any[]>([])
+
+function positionsFor(deptId?: number) {
+  if (!deptId) return positions.value
+  return positions.value.filter((p) => !p.deptId || p.deptId === deptId)
+}
+function jobTitle(jobId?: number) {
+  if (!jobId) return '-'
+  const job = jobs.value.find((j) => j.id === jobId)
+  return job ? job.title : `#${jobId}`
+}
+function fmtTime(t: string) {
+  return t ? t.replace('T', ' ').slice(0, 16) : '-'
+}
 
 const kanbanColumns = [
   { status: '简历筛选', label: '简历筛选', color: '#2f6bf0' },
@@ -117,7 +191,7 @@ const kanbanColumns = [
   { status: '淘汰', label: '已淘汰' },
 ]
 
-const nextActions: Record<string, { status: string; label: string; type: ButtonProps['type'] }[]> = {
+const nextActions: Record<string, { status: string; label: string; type: string }[]> = {
   简历筛选: [
     { status: '初试', label: '进入初试', type: 'primary' },
     { status: '淘汰', label: '淘汰', type: 'danger' },
@@ -135,7 +209,6 @@ const nextActions: Record<string, { status: string; label: string; type: ButtonP
     { status: '淘汰', label: '淘汰', type: 'danger' },
   ],
   Offer: [
-    { status: '入职', label: '确认入职', type: 'success' },
     { status: '淘汰', label: '未入职', type: 'danger' },
   ],
 }
@@ -163,24 +236,85 @@ function selectCandidate(c: any) {
   detailVisible.value = true
 }
 async function moveCandidate(c: any, status: string) {
-  if (moving.value.has(c.id)) return
-  moving.value.add(c.id)
-  try {
-    await recruitmentApi.updateStatus(c.id, status)
-    c.status = status
-    ElMessage.success(`已推进至「${status}」`)
-  } catch { /* Keep the current stage when the request fails. */ }
-  finally { moving.value.delete(c.id) }
+  if (status === '入职') {
+    openConvert(c)
+    return
+  }
+  let note = ''
+  if (status === '淘汰') {
+    try {
+      const res = await ElMessageBox.prompt('请填写淘汰原因', '淘汰候选人', {
+        inputPattern: /\S/, inputErrorMessage: '请填写淘汰原因', confirmButtonText: '确认淘汰', cancelButtonText: '取消',
+      })
+      note = res.value.trim()
+    } catch {
+      return
+    }
+  }
+  await recruitmentApi.updateStatus(c.id, status, note || undefined)
+  ElMessage.success(`已推进至「${status}」`)
+  await loadAll()
 }
+
+function openConvert(c: any) {
+  convertCandidate.value = c
+  const today = new Date().toISOString().slice(0, 10)
+  Object.assign(convertForm, {
+    employeeNo: '', departmentId: undefined, positionId: undefined, managerId: undefined,
+    level: 'P2', baseSalary: 8000, hireDate: today, contractType: '固定期限', contractEndDate: '',
+  })
+  convertVisible.value = true
+}
+
+async function submitConvert() {
+  if (!convertCandidate.value || submitting.value) return
+  const f = convertForm
+  if (!f.employeeNo.trim()) return ElMessage.warning('请填写工号')
+  if (!f.departmentId) return ElMessage.warning('请选择部门')
+  if (!f.positionId) return ElMessage.warning('请选择岗位')
+  if (!f.hireDate) return ElMessage.warning('请选择入职日期')
+  submitting.value = true
+  try {
+    await recruitmentApi.convert(convertCandidate.value.id, {
+      employeeNo: f.employeeNo.trim(), departmentId: f.departmentId, positionId: f.positionId,
+      managerId: f.managerId || null, level: f.level, baseSalary: f.baseSalary, hireDate: f.hireDate,
+      contractType: f.contractType, contractEndDate: f.contractEndDate || null,
+    })
+    ElMessage.success('已转为员工并回写招聘需求')
+    convertVisible.value = false
+    detailVisible.value = false
+    await loadAll()
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function openStages(c: any) {
+  stageCandidate.value = c
+  stageRows.value = await recruitmentApi.stages(c.id)
+  stageVisible.value = true
+}
+
 async function loadCandidates() {
   candidates.value = await recruitmentApi.candidates({ channel: channelFilter.value || undefined })
 }
 
-onMounted(async () => {
-  const [js, cs] = await Promise.all([recruitmentApi.jobs(), recruitmentApi.candidates()])
+async function loadAll() {
+  const [js, filtered, all] = await Promise.all([
+    recruitmentApi.jobs(),
+    recruitmentApi.candidates({ channel: channelFilter.value || undefined }),
+    recruitmentApi.candidates(),
+  ])
   jobs.value = js
-  allCandidates.value = cs
-  candidates.value = cs
+  candidates.value = filtered
+  allCandidates.value = all
+}
+
+onMounted(async () => {
+  const [tree, posList] = await Promise.all([orgApi.tree(), positionApi.list()])
+  deptTree.value = tree
+  positions.value = posList as any[]
+  await loadAll()
 })
 </script>
 
@@ -359,8 +493,11 @@ onMounted(async () => {
   color: var(--hrms-text-3);
   margin-top: 4px;
 }
-@media (max-width: 767px) {
-  .card-title-row { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .card-title-row :deep(.el-radio-group) { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.dialog-tip {
+  font-size: 12px;
+  color: var(--hrms-text-3);
+  line-height: 1.6;
+  padding-left: 96px;
 }
 </style>

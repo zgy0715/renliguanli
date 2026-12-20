@@ -17,6 +17,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>,
 
     boolean existsByEmployeeNo(String employeeNo);
 
+    boolean existsBySourceCandidateId(Long sourceCandidateId);
+
     List<Employee> findByStatusNotOrderByHireDateAsc(String status);
 
     List<Employee> findByStatus(String status);

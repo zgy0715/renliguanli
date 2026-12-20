@@ -7,39 +7,43 @@ server:
 spring:
   application:
     name: hrms-backend
-  # 默认使用 H2 内嵌内存库 —— CloudStudio 无需安装 MySQL 即可一键启动
-  # 本地仍需 MySQL 时，用 profile 运行：mvn spring-boot:run -Dspring-boot.run.profiles=mysql
-  datasource:
-    # NON_KEYWORDS：value/type/level/status 为 H2 保留字，实体中用作列名，须排除以免建表/插入语法错误
-    url: jdbc:h2:mem:hrms;DB_CLOSE_DELAY=-1;MODE=MySQL;NON_KEYWORDS=VALUE,TYPE,LEVEL,STATUS
-    username: sa
-    password:
-    driver-class-name: org.h2.Driver
-    hikari:
-      maximum-pool-size: 20
-      minimum-idle: 5
+  # 默认 demo：H2 内存库 + 演示数据（一键启动免配置）
+  # 其他环境：--spring.profiles.active=dev|mysql|prod
+  profiles:
+    default: demo
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: validate
     show-sql: false
+    open-in-view: false
     properties:
       hibernate:
         format_sql: true
-    open-in-view: false
-  h2:
-    console:
-      enabled: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    clean-disabled: true
 
 hrms:
-  demo:
-    seed-enabled: true
   jwt:
-    # HS256 密钥，至少 32 字节
+    # HS256 密钥，至少 32 字节；生产环境必须通过环境变量覆盖
     secret: ${JWT_SECRET:hrms-demo-secret-key-please-change-in-production-2026}
     # 过期时间（毫秒），默认 24 小时
     expire: ${JWT_EXPIRE:86400000}
     header: Authorization
     prefix: "Bearer "
+  cors:
+    # 允许跨域的来源模式，逗号分隔；生产环境通过 CORS_ALLOWED_ORIGINS 显式配置
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*,https://*.cloudstudio.club,https://*.cloudstudio.work,https://*.cloudstudio.works}
+  seed:
+    # 仅 demo profile 开启演示数据播种
+    demo-data: false
+  admin:
+    # 非 demo 环境且无任何账号时，使用该配置初始化管理员
+    username: ${HRMS_ADMIN_USERNAME:admin}
+    password: ${HRMS_ADMIN_PASSWORD:}
+    display-name: ${HRMS_ADMIN_DISPLAY_NAME:系统管理员}
 
 logging:
   level:

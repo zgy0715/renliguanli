@@ -4,6 +4,7 @@ import com.hrms.common.ApiResponse;
 import com.hrms.domain.performance.PerformanceRecord;
 import com.hrms.repository.EmployeeRepository;
 import com.hrms.repository.PerformanceRecordRepository;
+import com.hrms.service.DataScopeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -22,13 +23,16 @@ public class PerformanceController {
 
     private final PerformanceRecordRepository performanceRepository;
     private final EmployeeRepository employeeRepository;
+    private final DataScopeService dataScopeService;
 
     @GetMapping("/list")
     @PreAuthorize("hasAnyRole('ADMIN','HR','MANAGER')")
     public ApiResponse<List<Map<String, Object>>> list(@RequestParam(required = false) String period) {
+        DataScopeService.Scope scope = dataScopeService.current();
         List<PerformanceRecord> records = (period == null || period.isBlank())
                 ? performanceRepository.findAll()
                 : performanceRepository.findByPeriod(period);
+        records = records.stream().filter(r -> scope.allows(r.getEmployeeId())).collect(Collectors.toList());
         Map<Long, String> empNames = employeeRepository.findAll().stream()
                 .collect(Collectors.toMap(e -> e.getId(), e -> e.getName(), (a, b) -> a));
         List<Map<String, Object>> rows = records.stream()

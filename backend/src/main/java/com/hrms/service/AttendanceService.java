@@ -1,9 +1,6 @@
 package com.hrms.service;
 
-import com.hrms.common.AttendanceMetrics;
-
 import com.hrms.domain.attendance.AttendanceRecord;
-import com.hrms.common.Months;
 import com.hrms.domain.attendance.Shift;
 import com.hrms.domain.employee.Employee;
 import com.hrms.repository.AttendanceRecordRepository;
@@ -28,17 +25,22 @@ public class AttendanceService {
     private final AttendanceRecordRepository attendanceRepository;
     private final EmployeeRepository employeeRepository;
     private final ShiftRepository shiftRepository;
+    private final DataScopeService dataScopeService;
+    private final AuditService auditService;
 
     private static final DateTimeFormatter MONTH_FMT = DateTimeFormatter.ofPattern("yyyy-MM");
 
     /** 月历视图：每天的出勤/迟到/早退/缺勤/请假/外勤人数 */
     @Transactional(readOnly = true)
     public Map<String, Object> calendar(String month) {
-        YearMonth ym = Months.parse(month);
+        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
-        List<AttendanceRecord> records = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last);
+        DataScopeService.Scope scope = dataScopeService.current();
+        List<AttendanceRecord> records = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last).stream()
+                .filter(r -> scope.allows(r.getEmployeeId()))
+                .collect(Collectors.toList());
 
         Map<LocalDate, Map<String, Object>> dayMap = new LinkedHashMap<>();
         List<String> days = new ArrayList<>();
@@ -73,7 +75,7 @@ public class AttendanceService {
             long total = normal + late + early + absent + leave + field;
             cell.put("total", total);
             // 无记录日（周末/无数据）rate 置 0，避免被渲染成最深的“出勤满”热力色
-            cell.put("rate", total > 0 ? AttendanceMetrics.rate(normal + late + early + field, absent) : 0);
+            cell.put("rate", total > 0 ? round1(normal * 100.0 / total) : 0);
             dayMap.put(d, cell);
             days.add(d.toString());
             daysData.add(cell);
@@ -87,22 +89,26 @@ public class AttendanceService {
         result.put("days", daysData);
         result.put("stat", Map.of(
                 "normal", totalNormal, "late", totalLate, "early", totalEarly, "absent", totalAbsent,
-                "attendanceRate", AttendanceMetrics.rate(records)));
+                "attendanceRate", round1((totalNormal + totalLate + totalEarly) * 100.0 / Math.max(1, totalNormal + totalLate + totalEarly + totalAbsent))));
         return result;
     }
 
     /** 月度汇总：每个在职员工的出勤统计 */
     @Transactional(readOnly = true)
     public Map<String, Object> monthly(String month, Long deptId) {
-        YearMonth ym = Months.parse(month);
+        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
 
+        DataScopeService.Scope scope = dataScopeService.current();
         List<Employee> employees = employeeRepository.findByStatusNotOrderByHireDateAsc("LEFT").stream()
+                .filter(e -> scope.allows(e.getId()))
                 .filter(e -> deptId == null || (e.getDepartment() != null && e.getDepartment().getId().equals(deptId)))
                 .collect(Collectors.toList());
-        List<AttendanceRecord> records = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last);
+        List<AttendanceRecord> records = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last).stream()
+                .filter(r -> scope.allows(r.getEmployeeId()))
+                .collect(Collectors.toList());
         Map<Long, List<AttendanceRecord>> byEmp = records.stream()
                 .collect(Collectors.groupingBy(AttendanceRecord::getEmployeeId));
 
@@ -130,7 +136,7 @@ public class AttendanceService {
             row.put("leave", leave);
             row.put("field", field);
             row.put("overtime", round1(overtime));
-            row.put("rate", total > 0 ? AttendanceMetrics.rate(list) : 0);
+            row.put("rate", total > 0 ? round1((normal + late + early + field) * 100.0 / total) : 0);
             row.put("hasException", late + early + absent > 0);
             rows.add(row);
         }
@@ -145,14 +151,17 @@ public class AttendanceService {
     /** 异常明细 */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> exceptions(String month) {
-        YearMonth ym = Months.parse(month);
+        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
+        DataScopeService.Scope scope = dataScopeService.current();
         Map<Long, Employee> empMap = employeeRepository.findAll().stream()
+                .filter(e -> scope.allows(e.getId()))
                 .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
         List<Map<String, Object>> list = new ArrayList<>();
         for (AttendanceRecord r : attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last)) {
+            if (!scope.allows(r.getEmployeeId())) continue;
             String st = r.getStatus();
             if (!"LATE".equals(st) && !"EARLY".equals(st) && !"ABSENT".equals(st)) continue;
             Employee e = empMap.get(r.getEmployeeId());
@@ -184,6 +193,9 @@ public class AttendanceService {
                 .orElseThrow(() -> new com.hrms.common.BizException("记录不存在"));
         r.setConfirmed(confirmed);
         attendanceRepository.save(r);
+        auditService.record("考勤", "UPDATE",
+                "考勤异常记录 #" + recordId + "（员工 #" + r.getEmployeeId() + "，" + r.getWorkDate() + "）确认状态调整为 " + confirmed,
+                recordId, "SUCCESS");
     }
 
     private long count(List<AttendanceRecord> list, String status) {

@@ -28,6 +28,9 @@ docs/render/
 application-local.yml
 *.admintok
 
+# 数据库备份与本地 H2 文件库
+backups/
+backend/data/
 # Browser regression artifacts
 frontend/test-results/
 frontend/playwright-report/

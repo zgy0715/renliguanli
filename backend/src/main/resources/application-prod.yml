@@ -1,0 +1,20 @@
+# 生产环境：MySQL 8 + Flyway 版本迁移 + Hibernate 仅校验表结构；禁止演示播种与 H2 控制台
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+  h2:
+    console:
+      enabled: false
+
+hrms:
+  jwt:
+    # 生产环境不提供默认值，未配置则启动失败
+    secret: ${JWT_SECRET}
+  seed:
+    demo-data: false

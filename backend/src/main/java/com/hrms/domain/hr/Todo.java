@@ -32,6 +32,10 @@ public class Todo {
     /** 业务关联ID（可空） */
     private Long bizId;
 
+    /** 业务类型：LEAVE / CERTIFICATE（避免不同业务 ID 冲突） */
+    @Column(length = 32)
+    private String bizType;
+
     /** 优先级：高/中/低 */
     @Column(length = 8)
     private String priority;

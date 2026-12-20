@@ -99,9 +99,19 @@ const functions = [
   { title: '系统管理', path: '/system', icon: 'Setting' },
 ]
 
+/** 功能入口以路由 meta.roles 为唯一权限来源，避免展示无权限模块误导用户 */
+const allowedFunctions = computed(() => {
+  const role = authStore.user?.role || ''
+  return functions.filter((f) => {
+    const meta = router.getRoutes().find((r) => r.path === f.path)?.meta
+    const roles = meta?.roles as string[] | undefined
+    return !roles || roles.includes(role)
+  })
+})
+
 const filteredFunctions = computed(() => {
-  if (!keyword.value) return functions.slice(0, 6)
-  return functions.filter((f) => f.title.includes(keyword.value))
+  if (!keyword.value) return allowedFunctions.value.slice(0, 6)
+  return allowedFunctions.value.filter((f) => f.title.includes(keyword.value))
 })
 
 async function onSearch() {

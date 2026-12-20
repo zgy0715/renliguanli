@@ -68,6 +68,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/recruitment/RecruitmentView.vue'),
         meta: { title: '招聘管理', icon: 'Search', roles: ['ADMIN', 'HR', 'MANAGER'] },
       },
+      // ===== 审批中心 =====
+      {
+        path: 'approvals',
+        name: 'Approvals',
+        component: () => import('@/views/approval/ApprovalView.vue'),
+        meta: { title: '审批中心', icon: 'Stamp', roles: ['ADMIN', 'HR', 'MANAGER'] },
+      },
       // ===== 智能助手 =====
       {
         path: 'assistant',

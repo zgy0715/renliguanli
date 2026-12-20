@@ -5,6 +5,7 @@ import com.hrms.domain.employee.Employee;
 import com.hrms.domain.org.Department;
 import com.hrms.repository.DepartmentRepository;
 import com.hrms.repository.EmployeeRepository;
+import com.hrms.service.DataScopeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,14 +22,18 @@ public class DepartmentController {
 
     private final DepartmentRepository departmentRepository;
     private final EmployeeRepository employeeRepository;
+    private final DataScopeService dataScopeService;
 
     /** 组织架构树（含人数与部门成员） */
     @GetMapping("/tree")
     @PreAuthorize("hasAnyRole('ADMIN','HR','MANAGER')")
     public ApiResponse<List<Map<String, Object>>> tree() {
         List<Department> all = departmentRepository.findAllByOrderBySortAsc();
-        // 一次性取全部在职（非离职）员工，按部门分组，避免 N+1 查询
-        List<Employee> active = employeeRepository.findByStatusNotOrderByHireDateAsc("LEFT");
+        // 按当前角色数据范围过滤成员与人数，避免主管通过组织树读取范围外员工
+        DataScopeService.Scope scope = dataScopeService.current();
+        List<Employee> active = employeeRepository.findByStatusNotOrderByHireDateAsc("LEFT").stream()
+                .filter(e -> scope.allows(e.getId()))
+                .collect(Collectors.toList());
         Map<Long, List<Employee>> byDept = active.stream()
                 .filter(e -> e.getDepartment() != null)
                 .collect(Collectors.groupingBy(e -> e.getDepartment().getId()));

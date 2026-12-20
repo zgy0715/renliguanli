@@ -14,15 +14,14 @@ import java.time.LocalDateTime;
 @Table(name = "pay_record", indexes = {
         @Index(name = "idx_pay_month", columnList = "payMonth"),
         @Index(name = "idx_pay_emp", columnList = "employeeId")
+}, uniqueConstraints = {
+        @UniqueConstraint(name = "uk_pay_emp_month", columnNames = {"employeeId", "payMonth"})
 })
 public class PayrollRecord {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Version
-    private Long version;
 
     private Long employeeId;
 
@@ -76,6 +75,17 @@ public class PayrollRecord {
 
     /** 发放日期 */
     private java.time.LocalDate payDate;
+
+    /** 所属核算批次 */
+    private Long batchId;
+
+    /** 核算规则版本快照 */
+    @Column(length = 32)
+    private String ruleVersion;
+
+    /** 核算明细快照（JSON 文本，便于追溯） */
+    @Column(length = 2000)
+    private String calcDetail;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

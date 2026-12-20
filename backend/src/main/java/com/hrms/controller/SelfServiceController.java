@@ -3,26 +3,28 @@ package com.hrms.controller;
 import com.hrms.common.ApiResponse;
 import com.hrms.common.BizException;
 import com.hrms.common.SecurityUtil;
-import com.hrms.common.Months;
-import com.hrms.service.PayrollService;
-import java.time.temporal.ChronoUnit;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.employee.Employee;
+import com.hrms.dto.LeaveApplyRequest;
 import com.hrms.domain.hr.Certificate;
 import com.hrms.domain.payroll.PayrollRecord;
 import com.hrms.domain.performance.PerformanceRecord;
 import com.hrms.repository.*;
+import com.hrms.service.CertificateService;
+import com.hrms.service.LeaveBalanceService;
+import com.hrms.service.LeaveService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * 员工自助服务
@@ -33,13 +35,13 @@ import java.util.stream.Collectors;
 @PreAuthorize("hasRole('EMPLOYEE')")
 public class SelfServiceController {
 
-    private final PayrollService payrollService;
     private final EmployeeRepository employeeRepository;
     private final AttendanceRecordRepository attendanceRepository;
     private final PayrollRecordRepository payrollRepository;
-    private final CertificateRepository certificateRepository;
-    private final LeaveRequestRepository leaveRepository;
     private final PerformanceRecordRepository performanceRepository;
+    private final LeaveBalanceService leaveBalanceService;
+    private final LeaveService leaveService;
+    private final CertificateService certificateService;
 
     /** 我的档案 */
     @GetMapping("/profile")
@@ -67,26 +69,29 @@ public class SelfServiceController {
         return ApiResponse.ok(m);
     }
 
-    /** 假期余额（简化计算） */
+    /** 假期余额（按自然年度统计已批准记录） */
     @GetMapping("/leave-balance")
     public ApiResponse<Map<String, Object>> leaveBalance() {
-        Employee e = currentEmployee();
-        int years = e.getHireDate() == null ? 0 : (int) java.time.temporal.ChronoUnit.YEARS.between(e.getHireDate(), LocalDate.now());
-        double annual = years >= 10 ? 15 : years >= 5 ? 10 : 5;
-        // 仅「年假」类型的已批记录计入年假已用（事假/病假/调休等不挤占年假额度）
-        double used = leaveRepository.findByEmployeeIdOrderByCreatedAtDesc(e.getId()).stream()
-                .filter(l -> "APPROVED".equals(l.getStatus()) && "年假".equals(l.getType()))
-                .mapToDouble(l -> annualDaysThisYear(l.getStartTime(), l.getEndTime(), l.getDays()))
-                .sum();
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("annualLeaveTotal", annual);
-        result.put("annualLeaveUsed", used);
-        result.put("year", LocalDate.now().getYear());
-        result.put("annualLeaveRemain", Math.max(0, annual - used));
-        result.put("sickLeave", 12);
-        result.put("personalLeave", 10);
-        result.put("compTime", 16.0);
-        return ApiResponse.ok(result);
+        return ApiResponse.ok(leaveBalanceService.balance(currentEmployee()));
+    }
+
+    /** 我的请假申请 */
+    @GetMapping("/leaves")
+    public ApiResponse<List<Map<String, Object>>> myLeaves() {
+        return ApiResponse.ok(leaveService.myLeaves(currentEmployee().getId()));
+    }
+
+    /** 提交请假申请 */
+    @PostMapping("/leaves")
+    public ApiResponse<Map<String, Object>> applyLeave(@Valid @RequestBody LeaveApplyRequest request) {
+        return ApiResponse.ok(leaveService.apply(currentEmployee().getId(), request));
+    }
+
+    /** 撤回待审批申请 */
+    @PostMapping("/leaves/{id}/cancel")
+    public ApiResponse<Void> cancelLeave(@PathVariable Long id) {
+        leaveService.cancel(currentEmployee().getId(), id);
+        return ApiResponse.ok();
     }
 
     /** 我的工资条 */
@@ -95,7 +100,7 @@ public class SelfServiceController {
         Employee e = currentEmployee();
         // 一次查询该员工全部工资条（此前 findAll()+逐月查存在 N+1 且物化全公司薪资）
         List<Map<String, Object>> list = new ArrayList<>();
-        for (PayrollRecord r : payrollRepository.findByEmployeeIdAndStatusOrderByPayMonthDesc(e.getId(), "PAID")) {
+        for (PayrollRecord r : payrollRepository.findByEmployeeIdOrderByPayMonthDesc(e.getId())) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("month", r.getPayMonth());
             m.put("gross", r.getGrossAmount());
@@ -107,52 +112,66 @@ public class SelfServiceController {
         return ApiResponse.ok(list);
     }
 
-    /** Employee identity comes from the authenticated session, never request parameters. */
+    /** 本人月度工资条明细：完整应发/扣减构成、规则版本与核算快照 */
     @GetMapping("/payslips/{month}")
-    public ApiResponse<Map<String, Object>> payslip(@PathVariable String month) {
-        return ApiResponse.ok(payrollService.publishedPayslip(currentEmployee().getId(), month));
-    }
-
-    private double annualDaysThisYear(LocalDateTime start, LocalDateTime end, Double days) {
-        if (start == null || end == null || days == null || days <= 0 || end.isBefore(start)) return 0;
-        LocalDate first = LocalDate.now().withDayOfYear(1);
-        LocalDate last = first.plusYears(1).minusDays(1);
-        LocalDate from = start.toLocalDate().isBefore(first) ? first : start.toLocalDate();
-        LocalDate to = end.toLocalDate().isAfter(last) ? last : end.toLocalDate();
-        if (to.isBefore(from)) return 0;
-        long totalDays = ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1;
-        long overlap = ChronoUnit.DAYS.between(from, to) + 1;
-        return BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(overlap))
-                .divide(BigDecimal.valueOf(totalDays), 2, RoundingMode.HALF_UP).doubleValue();
+    public ApiResponse<Map<String, Object>> payslipDetail(@PathVariable String month) {
+        Employee e = currentEmployee();
+        PayrollRecord r = payrollRepository.findByEmployeeIdAndPayMonth(e.getId(), month)
+                .orElseThrow(() -> new BizException("未找到 " + month + " 的工资条"));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("month", r.getPayMonth());
+        m.put("status", r.getStatus());
+        m.put("payDate", r.getPayDate());
+        m.put("ruleVersion", r.getRuleVersion());
+        // 应发项
+        m.put("baseSalary", r.getBaseSalary());
+        m.put("positionSalary", r.getPositionSalary());
+        m.put("performanceSalary", r.getPerformanceSalary());
+        m.put("allowance", r.getAllowance());
+        m.put("overtimePay", r.getOvertimePay());
+        m.put("bonus", r.getBonus());
+        m.put("gross", r.getGrossAmount());
+        // 扣减项
+        m.put("socialPension", r.getSocialPension());
+        m.put("socialMedical", r.getSocialMedical());
+        m.put("socialUnemployment", r.getSocialUnemployment());
+        m.put("housingFund", r.getHousingFund());
+        m.put("tax", r.getTax());
+        m.put("deduction", r.getDeduction());
+        m.put("deductionTotal", r.getDeductionTotal());
+        m.put("net", r.getNetAmount());
+        m.put("calcDetail", r.getCalcDetail());
+        return ApiResponse.ok(m);
     }
 
     /** 我的证明 */
     @GetMapping("/certificates")
     public ApiResponse<List<Certificate>> certificates() {
-        return ApiResponse.ok(certificateRepository.findByEmployeeIdOrderByCreatedAtDesc(currentEmployee().getId()));
+        return ApiResponse.ok(certificateService.myCertificates(currentEmployee().getId()));
     }
 
     @PostMapping("/certificates")
     public ApiResponse<Certificate> applyCertificate(@RequestParam String type, @RequestParam String purpose) {
-        if (!Set.of("EMPLOYMENT", "INCOME").contains(type)) throw new BizException("证明类型无效");
-        if (purpose == null || purpose.isBlank() || purpose.trim().length() > 256) {
-            throw new BizException("请填写 1–256 字的证明用途");
-        }
-        Certificate c = new Certificate();
-        c.setEmployeeId(currentEmployee().getId());
-        c.setType(type);
-        c.setPurpose(purpose.trim());
-        c.setStatus("PENDING");
-        c.setEffectiveDate(LocalDate.now());
-        c.setCreatedAt(LocalDateTime.now());
-        return ApiResponse.ok(certificateRepository.save(c));
+        return ApiResponse.ok(certificateService.apply(currentEmployee().getId(), type, purpose));
+    }
+
+    /** 下载本人已开具且仍在有效期内的证明文件 */
+    @GetMapping("/certificates/{id}/download")
+    public ResponseEntity<byte[]> downloadCertificate(@PathVariable Long id) {
+        CertificateService.CertificateFile file = certificateService.downloadMy(currentEmployee().getId(), id);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(file.filename(), StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .contentType(new MediaType("text", "html", StandardCharsets.UTF_8))
+                .body(file.content());
     }
 
     /** 我的出勤 */
     @GetMapping("/attendance")
     public ApiResponse<List<AttendanceRecord>> myAttendance(@RequestParam(required = false) String month) {
         Employee e = currentEmployee();
-        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : Months.parse(month);
+        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month);
         return ApiResponse.ok(attendanceRepository.findByEmployeeIdAndWorkDateBetweenOrderByWorkDateAsc(
                 e.getId(), ym.atDay(1), ym.atEndOfMonth()));
     }

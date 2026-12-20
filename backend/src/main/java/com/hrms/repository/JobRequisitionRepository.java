@@ -10,4 +10,6 @@ public interface JobRequisitionRepository extends JpaRepository<JobRequisition, 
     List<JobRequisition> findByStatusOrderByPriorityAsc(String status);
 
     List<JobRequisition> findAllByOrderByCreatedAtDesc();
+
+    List<JobRequisition> findByTitleAndStatusOrderByIdAsc(String title, String status);
 }

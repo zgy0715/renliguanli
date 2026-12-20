@@ -45,8 +45,8 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(name = "hrms.demo.seed-enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "hrms.seed", name = "demo-data", havingValue = "true")
 public class DataSeeder implements CommandLineRunner {
 
     private final PasswordEncoder passwordEncoder;
@@ -832,8 +832,7 @@ public class DataSeeder implements CommandLineRunner {
                 BigDecimal social = gross.multiply(BigDecimal.valueOf(0.105)).setScale(0, RoundingMode.HALF_UP);
                 p.setSocialPension(social.multiply(BigDecimal.valueOf(0.52)).setScale(0, RoundingMode.HALF_UP));
                 p.setSocialMedical(social.multiply(BigDecimal.valueOf(0.33)).setScale(0, RoundingMode.HALF_UP));
-                // Allocate the rounding remainder so the itemized deductions reconcile exactly.
-                p.setSocialUnemployment(social.subtract(p.getSocialPension()).subtract(p.getSocialMedical()));
+                p.setSocialUnemployment(social.multiply(BigDecimal.valueOf(0.15)).setScale(0, RoundingMode.HALF_UP));
                 BigDecimal fund = gross.multiply(BigDecimal.valueOf(0.12)).setScale(0, RoundingMode.HALF_UP);
                 p.setHousingFund(fund);
                 // 个税简化（累计预扣近似）
@@ -850,10 +849,7 @@ public class DataSeeder implements CommandLineRunner {
                 else if (m == 1) p.setStatus(random.nextDouble() < 0.8 ? "CONFIRMED" : "CALCULATED");
                 else p.setStatus("PAID");
                 p.setOperatorId(1L);
-                int payDayOffset = random.nextInt(3);
-                if ("PAID".equals(p.getStatus())) {
-                    p.setPayDate(YearMonth.parse(month).plusMonths(1).atDay(10).plusDays(payDayOffset));
-                }
+                p.setPayDate(LocalDate.now().minusDays(random.nextInt(3)));
                 p.setCreatedAt(LocalDateTime.now());
                 p.setUpdatedAt(LocalDateTime.now());
                 batch.add(p);

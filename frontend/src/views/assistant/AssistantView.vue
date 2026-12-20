@@ -10,10 +10,10 @@
         </div>
       </div>
       <div class="assistant-actions">
-        <el-tooltip content="刷新会话" placement="top">
+        <el-tooltip content="重新载入会话历史" placement="top">
           <el-button size="small" circle :icon="RefreshLeft" @click="onRestart" />
         </el-tooltip>
-        <el-tooltip content="清空对话" placement="top">
+        <el-tooltip content="清空会话历史" placement="top">
           <el-button size="small" circle :icon="Delete" @click="onClear" />
         </el-tooltip>
       </div>
@@ -94,6 +94,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { ChatLineRound, Delete, MagicStick, RefreshLeft } from '@element-plus/icons-vue'
 import BaseChart from '@/components/BaseChart.vue'
 import { assistantApi } from '@/api'
@@ -217,6 +218,7 @@ function sendCurrent() {
 async function onRestart() {
   messages.value = []
   await loadHistory()
+  ElMessage.success(`已重新载入 ${messages.value.length} 条会话记录`)
 }
 
 async function onClear() {
@@ -225,6 +227,7 @@ async function onClear() {
   } catch { /* ignore */ }
   messages.value = []
   question.value = ''
+  ElMessage.success('会话历史已清空')
 }
 
 async function loadHistory() {

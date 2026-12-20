@@ -31,6 +31,8 @@ const MAP: Record<string, { text: string; type: 'success' | 'warning' | 'danger'
   PENDING: { text: '待审批', type: 'warning' },
   APPROVED: { text: '已通过', type: 'success' },
   REJECTED: { text: '已驳回', type: 'danger' },
+  CANCELLED: { text: '已撤回', type: 'info' },
+  ISSUED: { text: '已开具', type: 'success' },
   // 绩效
   S: { text: 'S', type: 'success' },
   A: { text: 'A', type: 'primary' },

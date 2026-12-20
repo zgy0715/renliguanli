@@ -134,6 +134,10 @@ public class Employee {
     /** 员工画像评分（0-100） */
     private Integer profileScore;
 
+    /** 来源候选人 ID（招聘转入职后写入，唯一，防止重复转入） */
+    @Column(unique = true)
+    private Long sourceCandidateId;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

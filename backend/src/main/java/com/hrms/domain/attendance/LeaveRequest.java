@@ -43,6 +43,16 @@ public class LeaveRequest {
     @Column(length = 16)
     private String status;
 
+    /** 审批意见 */
+    @Column(length = 256)
+    private String approverComment;
+
+    /** 实际审批操作人（sys_user.id） */
+    private Long decidedBy;
+
+    /** 审批时间 */
+    private LocalDateTime decidedAt;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

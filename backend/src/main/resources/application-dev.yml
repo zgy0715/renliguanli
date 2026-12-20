@@ -1,0 +1,18 @@
+# 本地开发环境：H2 文件库（重启不丢数据）+ Flyway 迁移；默认不播种演示数据
+# 首次启动可通过 HRMS_SEED_DEMO=true 导入演示数据，或设置 HRMS_ADMIN_PASSWORD 初始化管理员
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/hrms;MODE=MySQL;NON_KEYWORDS=VALUE,TYPE,LEVEL,STATUS;AUTO_SERVER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+  h2:
+    console:
+      enabled: true
+
+hrms:
+  seed:
+    demo-data: ${HRMS_SEED_DEMO:false}

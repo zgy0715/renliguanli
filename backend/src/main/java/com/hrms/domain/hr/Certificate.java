@@ -35,5 +35,23 @@ public class Certificate {
     /** 生效日期 */
     private LocalDate effectiveDate;
 
+    /** 审批意见 */
+    @Column(length = 256)
+    private String approverComment;
+
+    /** 审批操作人（sys_user.id） */
+    private Long decidedBy;
+
+    private LocalDateTime decidedAt;
+
+    private LocalDateTime issuedAt;
+
+    /** 证明有效期截止日 */
+    private LocalDate validUntil;
+
+    /** 证明编号 */
+    @Column(length = 64)
+    private String certificateNo;
+
     private LocalDateTime createdAt;
 }

@@ -215,7 +215,10 @@ function cellTip(cell: any) {
 }
 
 function openDayDetail(cell: any) {
-  if (cell.total === 0) return
+  if (cell.total === 0) {
+    ElMessage.info(`${cell.date} 无考勤记录（休息日或未排班）`)
+    return
+  }
   dayDetail.value = cell
   dayDetailVisible.value = true
 }

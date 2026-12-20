@@ -101,6 +101,8 @@ public class SelfServiceController {
         // 一次查询该员工全部工资条（此前 findAll()+逐月查存在 N+1 且物化全公司薪资）
         List<Map<String, Object>> list = new ArrayList<>();
         for (PayrollRecord r : payrollRepository.findByEmployeeIdOrderByPayMonthDesc(e.getId())) {
+            // 仅 HR 标记为已发放的工资条才对员工可见，草稿/核算中金额不得提前透露
+            if (!"PAID".equals(r.getStatus())) continue;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("month", r.getPayMonth());
             m.put("gross", r.getGrossAmount());
@@ -118,6 +120,9 @@ public class SelfServiceController {
         Employee e = currentEmployee();
         PayrollRecord r = payrollRepository.findByEmployeeIdAndPayMonth(e.getId(), month)
                 .orElseThrow(() -> new BizException("未找到 " + month + " 的工资条"));
+        if (!"PAID".equals(r.getStatus())) {
+            throw new BizException(404, "该月工资条尚未发布");
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("month", r.getPayMonth());
         m.put("status", r.getStatus());

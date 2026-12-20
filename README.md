@@ -2,6 +2,10 @@
 
 > 数据驱动决策 · 人才价值可量化 · 全员自助协作
 
+[实际体验与产品改进报告](docs/PRODUCT_REVIEW.md) · [后续优化路线图](docs/OPTIMIZATION_ROADMAP.md) · [构建、测试与浏览器回归](docs/TESTING.md)
+
+默认启动为可重置的 H2 演示环境。真实部署前需补齐数据库迁移、生产配置与经过业务确认的薪酬/审批规则，详见改进报告。
+
 面向中小型企业的**一体化人力资源数字化平台**，覆盖员工全生命周期「选、用、育、留」的 8 大业务模块，内置 **HR 智能助手**（自然语言问数）与多层数据可视化（HR 运营看板 / 部门管理看板 / 专项分析），企业级 B2B 视觉设计（商务蓝 `#2f6bf0` + 明暗双主题），前后端分离全栈可运行。
 
 本仓库为**从零完整实现**的可运行系统：后端 Spring Boot 3（默认 H2 内嵌库，可选 MySQL），前端 Vue 3 + Element Plus + ECharts，内置 61 名员工（在职 57 人，符合中型团队规模）/ 22 部门 / 46 岗位 / 7 个月考勤与薪酬的演示数据，`./start.sh` 一键启动即可体验全部功能，并支持 CloudStudio 云 IDE 一键运行。
@@ -25,10 +29,10 @@
 | 安全 | Spring Security + JWT（jjwt） | 0.12.6 | 无状态认证 + 方法级授权 `@PreAuthorize` |
 | 数据库 | H2（默认）/ MySQL 8.x（可选） | — | 默认 `jdbc:h2:mem:hrms` 内嵌内存库（MODE=MySQL，免安装零配置）；本地 MySQL 用 `mysql` profile，账号密码由环境变量 `DB_USERNAME` / `DB_PASSWORD` 注入 |
 | 前端框架 | Vue 3（组合式 API + `<script setup>`） | ^3.4 | — |
-| 构建工具 | Vite | ^5.3 | 秒级 HMR、echarts/element-plus 手动分包 |
-| 类型 | TypeScript | ^5.4 | 全链路类型安全（vue-tsc 校验） |
+| 构建工具 | Vite | 6.4.6 | 秒级 HMR、echarts/element-plus 手动分包 |
+| 类型 | TypeScript | ^5.4 | vue-tsc 类型检查（业务类型持续补全） |
 | UI 组件 | Element Plus | ^2.7 | 中后台组件库（按需引入图标） |
-| 可视化 | Apache ECharts | ^5.5 | 折线/柱状/饼图/热力图/漏斗/雷达 |
+| 可视化 | Apache ECharts | 6.1.0 | 折线/柱状/饼图/热力图/漏斗/雷达 |
 | 状态管理 | Pinia | ^2.1 | 认证、主题、侧边栏状态 |
 | 路由 | Vue Router 4 | ^4.4 | 动态权限路由 + 导航守卫 |
 | HTTP | Axios | ^1.7 | 拦截器统一处理 token / 错误码 / 401 |
@@ -174,7 +178,7 @@ graph TB
 ## 九、快速启动
 
 ### 环境要求
-JDK 17+ · Node.js 18+（一键脚本还会按需自动安装缺失工具；Maven 可选，脚本优先用 `mvnw`）
+完整 JDK 17+ · Node.js 18+ · Maven 3.8+（如仓库提供 `mvnw` 则优先使用；缺失工具需预先安装）
 
 ### 方式一：一键启动（推荐，免装 MySQL）
 
@@ -182,7 +186,7 @@ JDK 17+ · Node.js 18+（一键脚本还会按需自动安装缺失工具；Mave
 chmod +x ./start.sh && ./start.sh
 ```
 
-脚本自动完成：检查/安装 JDK17 与 Node → 构建后端 jar（源码有变更才重构建）→ 启动后端（**端口 8000，仅绑定 127.0.0.1**，H2 内嵌内存库，免装 MySQL）→ 安装前端依赖并启动 Vite（**端口 3000**，`/api` 代理到 8000，云环境自动关闭 HMR）。
+脚本自动完成：检查 JDK17+ 与 Node18+（缺失工具请预先安装）→ 构建后端 jar（源码有变更才重构建）→ 启动后端（**端口 8000，仅绑定 127.0.0.1**，H2 内嵌内存库，免装 MySQL）→ 安装前端依赖并启动 Vite（**端口 3000**，`/api` 代理到 8000，云环境自动关闭 HMR）。
 
 - 前端入口：http://localhost:3000
 - H2 控制台：http://localhost:8000/h2-console（JDBC URL `jdbc:h2:mem:hrms`，用户 `sa`，密码空）
@@ -212,9 +216,14 @@ npm install
 npm run dev
 ```
 
-访问 http://localhost:3000，用上表账号登录。
+MySQL profile 现在使用 `ddl-auto: validate` 并关闭演示播种，必须先准备并迁移真实库表结构和账号；不能直接继承 H2 的自动建表/演示账号流程。本次未验证真实 MySQL，迁移方案见改进报告。
 
-### 回归验证脚本（可选）
+访问 http://localhost:3000，默认 H2 演示模式使用上表账号登录。
+
+### 回归验证
+
+完整步骤见 [测试说明](docs/TESTING.md)。浏览器验证优先使用 `cd frontend && npm run test:e2e`，旧 Edge 调试脚本仅供历史参考。
+
 ```bash
 node scripts/verify-assistant-api.mjs     # API 级回归：31 项助手接口结构/权限/数据正确性
 node scripts/debug-assistant.mjs          # 无头浏览器验证助手问答/图表/追问/角色收敛/历史还原（15 项）

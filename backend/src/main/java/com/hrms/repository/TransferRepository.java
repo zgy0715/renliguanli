@@ -7,6 +7,8 @@ import java.util.List;
 
 public interface TransferRepository extends JpaRepository<Transfer, Long> {
 
+    boolean existsByEmployeeId(Long employeeId);
+
     List<Transfer> findByEmployeeIdOrderByEffectiveDateAsc(Long employeeId);
 
     void deleteByEmployeeId(Long employeeId);

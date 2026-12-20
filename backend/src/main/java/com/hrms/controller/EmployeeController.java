@@ -4,6 +4,8 @@ import com.hrms.common.ApiResponse;
 import com.hrms.common.PageResult;
 import com.hrms.domain.employee.Employee;
 import com.hrms.dto.EmployeeVO;
+import com.hrms.dto.EmployeeWriteRequest;
+import jakarta.validation.Valid;
 import com.hrms.service.EmployeeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -48,13 +50,13 @@ public class EmployeeController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','HR')")
-    public ApiResponse<Employee> create(@RequestBody Employee employee) {
+    public ApiResponse<Employee> create(@Valid @RequestBody EmployeeWriteRequest employee) {
         return ApiResponse.ok(employeeService.create(employee));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN','HR')")
-    public ApiResponse<Employee> update(@PathVariable Long id, @RequestBody Employee employee) {
+    public ApiResponse<Employee> update(@PathVariable Long id, @Valid @RequestBody EmployeeWriteRequest employee) {
         return ApiResponse.ok(employeeService.update(id, employee));
     }
 

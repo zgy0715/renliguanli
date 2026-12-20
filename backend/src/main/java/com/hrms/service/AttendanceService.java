@@ -1,6 +1,9 @@
 package com.hrms.service;
 
+import com.hrms.common.AttendanceMetrics;
+
 import com.hrms.domain.attendance.AttendanceRecord;
+import com.hrms.common.Months;
 import com.hrms.domain.attendance.Shift;
 import com.hrms.domain.employee.Employee;
 import com.hrms.repository.AttendanceRecordRepository;
@@ -31,7 +34,7 @@ public class AttendanceService {
     /** 月历视图：每天的出勤/迟到/早退/缺勤/请假/外勤人数 */
     @Transactional(readOnly = true)
     public Map<String, Object> calendar(String month) {
-        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
+        YearMonth ym = Months.parse(month);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
@@ -70,7 +73,7 @@ public class AttendanceService {
             long total = normal + late + early + absent + leave + field;
             cell.put("total", total);
             // 无记录日（周末/无数据）rate 置 0，避免被渲染成最深的“出勤满”热力色
-            cell.put("rate", total > 0 ? round1(normal * 100.0 / total) : 0);
+            cell.put("rate", total > 0 ? AttendanceMetrics.rate(normal + late + early + field, absent) : 0);
             dayMap.put(d, cell);
             days.add(d.toString());
             daysData.add(cell);
@@ -84,14 +87,14 @@ public class AttendanceService {
         result.put("days", daysData);
         result.put("stat", Map.of(
                 "normal", totalNormal, "late", totalLate, "early", totalEarly, "absent", totalAbsent,
-                "attendanceRate", round1((totalNormal + totalLate + totalEarly) * 100.0 / Math.max(1, totalNormal + totalLate + totalEarly + totalAbsent))));
+                "attendanceRate", AttendanceMetrics.rate(records)));
         return result;
     }
 
     /** 月度汇总：每个在职员工的出勤统计 */
     @Transactional(readOnly = true)
     public Map<String, Object> monthly(String month, Long deptId) {
-        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
+        YearMonth ym = Months.parse(month);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
@@ -127,7 +130,7 @@ public class AttendanceService {
             row.put("leave", leave);
             row.put("field", field);
             row.put("overtime", round1(overtime));
-            row.put("rate", total > 0 ? round1((normal + late + early + field) * 100.0 / total) : 0);
+            row.put("rate", total > 0 ? AttendanceMetrics.rate(list) : 0);
             row.put("hasException", late + early + absent > 0);
             rows.add(row);
         }
@@ -142,7 +145,7 @@ public class AttendanceService {
     /** 异常明细 */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> exceptions(String month) {
-        YearMonth ym = YearMonth.parse(month, MONTH_FMT);
+        YearMonth ym = Months.parse(month);
         LocalDate first = ym.atDay(1);
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();

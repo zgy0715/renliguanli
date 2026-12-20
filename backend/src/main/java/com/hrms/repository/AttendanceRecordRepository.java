@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
 
+    boolean existsByEmployeeId(Long employeeId);
+
     List<AttendanceRecord> findByWorkDateBetweenOrderByWorkDateAsc(LocalDate start, LocalDate end);
 
     List<AttendanceRecord> findByEmployeeIdAndWorkDateBetweenOrderByWorkDateAsc(Long employeeId, LocalDate start, LocalDate end);

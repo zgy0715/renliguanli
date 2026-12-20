@@ -1,5 +1,7 @@
 package com.hrms.service;
 
+import com.hrms.common.AttendanceMetrics;
+
 import com.hrms.common.SecurityUtil;
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.employee.Employee;
@@ -541,11 +543,11 @@ public class AssistantService {
     }
 
     private AssistantReply mySalary(Long empId) {
-        String month = YearMonth.now().format(MONTH_FMT);
-        PayrollRecord p = payrollRepository.findByEmployeeIdAndPayMonth(empId, month).orElse(null);
-        if (p == null) return AssistantReply.text("PERSONAL",
-                String.format("本月（%s）工资条尚未生成，可到「薪酬福利」查看历史工资条。", month),
+        PayrollRecord p = payrollRepository.findByEmployeeIdAndStatusOrderByPayMonthDesc(empId, "PAID")
+                .stream().findFirst().orElse(null);
+        if (p == null) return AssistantReply.text("PERSONAL", "你还没有已发布的工资条，请在「员工自助」查看或联系 HR。",
                 List.of("我的考勤", "我的绩效"));
+        String month = p.getPayMonth();
         return AssistantReply.text("PERSONAL",
                 String.format("你 %s 的工资条：应发 **%s** 元，扣减 **%s** 元，实发 **%s** 元。",
                         month, fmtMoney(p.getGrossAmount() == null ? 0 : p.getGrossAmount().doubleValue()),
@@ -564,9 +566,7 @@ public class AssistantService {
 
     private double myAttendanceRate(Long empId) {
         List<AttendanceRecord> recs = attendanceRepository.findByEmployeeIdAndWorkDateBetweenOrderByWorkDateAsc(empId, LocalDate.now().minusMonths(3), LocalDate.now());
-        if (recs.isEmpty()) return 100;
-        long abnormal = recs.stream().filter(r -> "ABSENT".equals(r.getStatus()) || "LATE".equals(r.getStatus())).count();
-        return round1(100 - abnormal * 100.0 / recs.size());
+        return AttendanceMetrics.rate(recs);
     }
 
     // ==================== 图表与表格构建 ====================

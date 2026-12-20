@@ -3,6 +3,11 @@ package com.hrms.controller;
 import com.hrms.common.ApiResponse;
 import com.hrms.common.BizException;
 import com.hrms.common.SecurityUtil;
+import com.hrms.common.Months;
+import com.hrms.service.PayrollService;
+import java.time.temporal.ChronoUnit;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.employee.Employee;
 import com.hrms.domain.hr.Certificate;
@@ -28,6 +33,7 @@ import java.util.stream.Collectors;
 @PreAuthorize("hasRole('EMPLOYEE')")
 public class SelfServiceController {
 
+    private final PayrollService payrollService;
     private final EmployeeRepository employeeRepository;
     private final AttendanceRecordRepository attendanceRepository;
     private final PayrollRecordRepository payrollRepository;
@@ -70,11 +76,12 @@ public class SelfServiceController {
         // 仅「年假」类型的已批记录计入年假已用（事假/病假/调休等不挤占年假额度）
         double used = leaveRepository.findByEmployeeIdOrderByCreatedAtDesc(e.getId()).stream()
                 .filter(l -> "APPROVED".equals(l.getStatus()) && "年假".equals(l.getType()))
-                .mapToDouble(l -> l.getDays() == null ? 0 : l.getDays())
+                .mapToDouble(l -> annualDaysThisYear(l.getStartTime(), l.getEndTime(), l.getDays()))
                 .sum();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("annualLeaveTotal", annual);
-        result.put("annualLeaveUsed", Math.min(annual, used));
+        result.put("annualLeaveUsed", used);
+        result.put("year", LocalDate.now().getYear());
         result.put("annualLeaveRemain", Math.max(0, annual - used));
         result.put("sickLeave", 12);
         result.put("personalLeave", 10);
@@ -88,7 +95,7 @@ public class SelfServiceController {
         Employee e = currentEmployee();
         // 一次查询该员工全部工资条（此前 findAll()+逐月查存在 N+1 且物化全公司薪资）
         List<Map<String, Object>> list = new ArrayList<>();
-        for (PayrollRecord r : payrollRepository.findByEmployeeIdOrderByPayMonthDesc(e.getId())) {
+        for (PayrollRecord r : payrollRepository.findByEmployeeIdAndStatusOrderByPayMonthDesc(e.getId(), "PAID")) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("month", r.getPayMonth());
             m.put("gross", r.getGrossAmount());
@@ -100,6 +107,25 @@ public class SelfServiceController {
         return ApiResponse.ok(list);
     }
 
+    /** Employee identity comes from the authenticated session, never request parameters. */
+    @GetMapping("/payslips/{month}")
+    public ApiResponse<Map<String, Object>> payslip(@PathVariable String month) {
+        return ApiResponse.ok(payrollService.publishedPayslip(currentEmployee().getId(), month));
+    }
+
+    private double annualDaysThisYear(LocalDateTime start, LocalDateTime end, Double days) {
+        if (start == null || end == null || days == null || days <= 0 || end.isBefore(start)) return 0;
+        LocalDate first = LocalDate.now().withDayOfYear(1);
+        LocalDate last = first.plusYears(1).minusDays(1);
+        LocalDate from = start.toLocalDate().isBefore(first) ? first : start.toLocalDate();
+        LocalDate to = end.toLocalDate().isAfter(last) ? last : end.toLocalDate();
+        if (to.isBefore(from)) return 0;
+        long totalDays = ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1;
+        long overlap = ChronoUnit.DAYS.between(from, to) + 1;
+        return BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(overlap))
+                .divide(BigDecimal.valueOf(totalDays), 2, RoundingMode.HALF_UP).doubleValue();
+    }
+
     /** 我的证明 */
     @GetMapping("/certificates")
     public ApiResponse<List<Certificate>> certificates() {
@@ -108,10 +134,14 @@ public class SelfServiceController {
 
     @PostMapping("/certificates")
     public ApiResponse<Certificate> applyCertificate(@RequestParam String type, @RequestParam String purpose) {
+        if (!Set.of("EMPLOYMENT", "INCOME").contains(type)) throw new BizException("证明类型无效");
+        if (purpose == null || purpose.isBlank() || purpose.trim().length() > 256) {
+            throw new BizException("请填写 1–256 字的证明用途");
+        }
         Certificate c = new Certificate();
         c.setEmployeeId(currentEmployee().getId());
         c.setType(type);
-        c.setPurpose(purpose);
+        c.setPurpose(purpose.trim());
         c.setStatus("PENDING");
         c.setEffectiveDate(LocalDate.now());
         c.setCreatedAt(LocalDateTime.now());
@@ -122,7 +152,7 @@ public class SelfServiceController {
     @GetMapping("/attendance")
     public ApiResponse<List<AttendanceRecord>> myAttendance(@RequestParam(required = false) String month) {
         Employee e = currentEmployee();
-        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month);
+        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : Months.parse(month);
         return ApiResponse.ok(attendanceRepository.findByEmployeeIdAndWorkDateBetweenOrderByWorkDateAsc(
                 e.getId(), ym.atDay(1), ym.atEndOfMonth()));
     }

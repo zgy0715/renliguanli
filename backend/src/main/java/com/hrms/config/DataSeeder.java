@@ -25,6 +25,7 @@ import com.hrms.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,7 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "hrms.demo.seed-enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class DataSeeder implements CommandLineRunner {
 
@@ -830,7 +832,8 @@ public class DataSeeder implements CommandLineRunner {
                 BigDecimal social = gross.multiply(BigDecimal.valueOf(0.105)).setScale(0, RoundingMode.HALF_UP);
                 p.setSocialPension(social.multiply(BigDecimal.valueOf(0.52)).setScale(0, RoundingMode.HALF_UP));
                 p.setSocialMedical(social.multiply(BigDecimal.valueOf(0.33)).setScale(0, RoundingMode.HALF_UP));
-                p.setSocialUnemployment(social.multiply(BigDecimal.valueOf(0.15)).setScale(0, RoundingMode.HALF_UP));
+                // Allocate the rounding remainder so the itemized deductions reconcile exactly.
+                p.setSocialUnemployment(social.subtract(p.getSocialPension()).subtract(p.getSocialMedical()));
                 BigDecimal fund = gross.multiply(BigDecimal.valueOf(0.12)).setScale(0, RoundingMode.HALF_UP);
                 p.setHousingFund(fund);
                 // 个税简化（累计预扣近似）
@@ -847,7 +850,10 @@ public class DataSeeder implements CommandLineRunner {
                 else if (m == 1) p.setStatus(random.nextDouble() < 0.8 ? "CONFIRMED" : "CALCULATED");
                 else p.setStatus("PAID");
                 p.setOperatorId(1L);
-                p.setPayDate(LocalDate.now().minusDays(random.nextInt(3)));
+                int payDayOffset = random.nextInt(3);
+                if ("PAID".equals(p.getStatus())) {
+                    p.setPayDate(YearMonth.parse(month).plusMonths(1).atDay(10).plusDays(payDayOffset));
+                }
                 p.setCreatedAt(LocalDateTime.now());
                 p.setUpdatedAt(LocalDateTime.now());
                 batch.add(p);

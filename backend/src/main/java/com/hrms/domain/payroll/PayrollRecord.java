@@ -21,6 +21,9 @@ public class PayrollRecord {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    private Long version;
+
     private Long employeeId;
 
     /** 核算月份：2026-07 */

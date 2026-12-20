@@ -7,6 +7,8 @@ import java.util.List;
 
 public interface ContractRepository extends JpaRepository<Contract, Long> {
 
+    boolean existsByEmployeeId(Long employeeId);
+
     List<Contract> findByEmployeeIdOrderByIdAsc(Long employeeId);
 
     void deleteByEmployeeId(Long employeeId);

@@ -7,5 +7,7 @@ import java.util.List;
 
 public interface CertificateRepository extends JpaRepository<Certificate, Long> {
 
+    boolean existsByEmployeeId(Long employeeId);
+
     List<Certificate> findByEmployeeIdOrderByCreatedAtDesc(Long employeeId);
 }

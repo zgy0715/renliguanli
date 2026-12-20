@@ -1,5 +1,7 @@
 package com.hrms.service;
 
+import com.hrms.common.AttendanceMetrics;
+
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.employee.Employee;
 import com.hrms.domain.recruitment.Candidate;
@@ -188,9 +190,7 @@ public class AnalyticsService {
             LocalDate last = ym.atEndOfMonth();
             if (last.isAfter(LocalDate.now())) last = LocalDate.now();
             List<AttendanceRecord> recs = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last);
-            long total = recs.size();
-            long abnormal = recs.stream().filter(r -> "ABSENT".equals(r.getStatus()) || "LATE".equals(r.getStatus())).count();
-            rates.add(round1(total > 0 ? 100 - abnormal * 100.0 / total : 100));
+            rates.add(AttendanceMetrics.rate(recs));
         }
         return Map.of("months", months, "rates", rates);
     }

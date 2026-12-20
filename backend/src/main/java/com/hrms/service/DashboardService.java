@@ -1,5 +1,7 @@
 package com.hrms.service;
 
+import com.hrms.common.AttendanceMetrics;
+
 import com.hrms.domain.attendance.AttendanceRecord;
 import com.hrms.domain.attendance.LeaveRequest;
 import com.hrms.domain.employee.Employee;
@@ -52,9 +54,7 @@ public class DashboardService {
         LocalDate last = ym.atEndOfMonth();
         if (last.isAfter(LocalDate.now())) last = LocalDate.now();
         List<AttendanceRecord> monthRecords = attendanceRepository.findByWorkDateBetweenOrderByWorkDateAsc(first, last);
-        long totalDays = monthRecords.size();
-        long normalDays = monthRecords.stream().filter(r -> "NORMAL".equals(r.getStatus())).count();
-        double attendanceRate = totalDays > 0 ? normalDays * 100.0 / totalDays : 100;
+        double attendanceRate = AttendanceMetrics.rate(monthRecords);
 
         // 待办
         long pendingLeave = leaveRepository.findByStatusOrderByCreatedAtDesc("PENDING").size();

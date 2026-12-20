@@ -1,6 +1,9 @@
 package com.hrms.service;
 
 import com.hrms.common.BizException;
+import com.hrms.common.Months;
+import com.hrms.common.SecurityUtil;
+import java.time.LocalDate;
 import com.hrms.domain.employee.Employee;
 import com.hrms.domain.payroll.PayrollRecord;
 import com.hrms.repository.EmployeeRepository;
@@ -24,6 +27,7 @@ public class PayrollService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> list(String month) {
+        Months.parse(month);
         List<PayrollRecord> records = payrollRepository.findByPayMonthOrderByEmployeeIdAsc(month);
         Map<Long, Employee> empMap = employeeRepository.findAll().stream()
                 .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
@@ -57,6 +61,7 @@ public class PayrollService {
     /** 当月汇总 + 成本构成 */
     @Transactional(readOnly = true)
     public Map<String, Object> summary(String month) {
+        Months.parse(month);
         List<PayrollRecord> records = payrollRepository.findByPayMonth(month);
         BigDecimal gross = sum(records, PayrollRecord::getGrossAmount);
         BigDecimal net = sum(records, PayrollRecord::getNetAmount);
@@ -92,6 +97,7 @@ public class PayrollService {
     /** 部门人力成本 */
     @Transactional(readOnly = true)
     public Map<String, Object> deptCost(String month) {
+        Months.parse(month);
         List<PayrollRecord> records = payrollRepository.findByPayMonth(month);
         Map<Long, Employee> empMap = employeeRepository.findAll().stream()
                 .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
@@ -114,33 +120,54 @@ public class PayrollService {
     /** 工资条 */
     @Transactional(readOnly = true)
     public Map<String, Object> payslip(Long employeeId, String month) {
+        return payslip(employeeId, month, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> publishedPayslip(Long employeeId, String month) {
+        return payslip(employeeId, month, true);
+    }
+
+    private Map<String, Object> payslip(Long employeeId, String month, boolean publishedOnly) {
+        Months.parse(month);
         PayrollRecord r = payrollRepository.findByEmployeeIdAndPayMonth(employeeId, month)
-                .orElseThrow(() -> new BizException("该月工资条不存在"));
+                .filter(record -> !publishedOnly || "PAID".equals(record.getStatus()))
+                .orElseThrow(() -> new BizException(404, "该月工资条不存在或尚未发布"));
         Employee e = employeeRepository.findById(employeeId).orElse(null);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("record", r);
-        result.put("employee", e != null ? Map.of(
-                "name", e.getName(), "employeeNo", e.getEmployeeNo(),
-                "department", e.getDepartment() != null ? e.getDepartment().getName() : "-",
-                "position", e.getPosition() != null ? e.getPosition().getName() : "-",
-                "level", e.getLevel(), "hireDate", e.getHireDate()) : Map.of());
+        Map<String, Object> employee = new LinkedHashMap<>();
+        if (e != null) {
+            employee.put("name", e.getName());
+            employee.put("employeeNo", e.getEmployeeNo());
+            employee.put("department", e.getDepartment() != null ? e.getDepartment().getName() : "-");
+            employee.put("position", e.getPosition() != null ? e.getPosition().getName() : "-");
+            employee.put("level", e.getLevel());
+            employee.put("hireDate", e.getHireDate());
+        }
+        result.put("employee", employee);
         return result;
     }
 
     /** 模拟核算：为指定月份生成/重算薪酬记录 */
     @Transactional
     public int calculate(String month) {
+        var period = Months.parse(month);
         List<PayrollRecord> existing = payrollRepository.findByPayMonth(month);
         // 已确认/已发放月份禁止重算，避免静默撤销发放状态
         boolean paid = existing.stream().anyMatch(r -> "PAID".equals(r.getStatus()));
         boolean confirmed = existing.stream().anyMatch(r -> "CONFIRMED".equals(r.getStatus()));
         if (paid) throw new BizException("该月薪酬已发放，不能重新核算");
-        if (confirmed) throw new BizException("该月薪酬已确认，如需调整请先撤销确认");
+        if (confirmed) throw new BizException("该月薪酬已确认，不能重新核算");
         // 删除该月已有记录后重建
         payrollRepository.deleteAll(existing);
         payrollRepository.flush();
 
-        List<Employee> active = employeeRepository.findByStatusNotOrderByHireDateAsc("LEFT");
+        List<Employee> active = employeeRepository.findAll().stream()
+                .filter(e -> e.getHireDate() != null && !e.getHireDate().isAfter(period.atEndOfMonth()))
+                .filter(e -> e.getLeaveDate() == null || !e.getLeaveDate().isBefore(period.atDay(1)))
+                .filter(e -> !"LEFT".equals(e.getStatus()) || e.getLeaveDate() != null)
+                .toList();
         List<PayrollRecord> batch = new ArrayList<>();
         for (Employee e : active) {
             PayrollRecord p = new PayrollRecord();
@@ -162,14 +189,15 @@ public class PayrollService {
                     ? taxable.multiply(BigDecimal.valueOf(0.1)).setScale(0, RoundingMode.HALF_UP) : BigDecimal.ZERO;
             p.setSocialPension(social.multiply(BigDecimal.valueOf(0.52)).setScale(0, RoundingMode.HALF_UP));
             p.setSocialMedical(social.multiply(BigDecimal.valueOf(0.33)).setScale(0, RoundingMode.HALF_UP));
-            p.setSocialUnemployment(social.multiply(BigDecimal.valueOf(0.15)).setScale(0, RoundingMode.HALF_UP));
+            // Allocate the rounding remainder so the itemized deductions reconcile exactly.
+            p.setSocialUnemployment(social.subtract(p.getSocialPension()).subtract(p.getSocialMedical()));
             p.setHousingFund(fund);
             p.setTax(tax);
             p.setDeduction(BigDecimal.ZERO);
             p.setDeductionTotal(social.add(fund).add(tax));
             p.setNetAmount(gross.subtract(social).subtract(fund).subtract(tax));
             p.setStatus("CALCULATED");
-            p.setOperatorId(1L);
+            p.setOperatorId(SecurityUtil.currentUser().id());
             p.setCreatedAt(LocalDateTime.now());
             p.setUpdatedAt(LocalDateTime.now());
             batch.add(p);
@@ -183,13 +211,13 @@ public class PayrollService {
     public void updateStatus(Long id, String status) {
         PayrollRecord r = payrollRepository.findById(id)
                 .orElseThrow(() -> new BizException("薪酬记录不存在"));
-        if (!List.of("CALCULATED", "CONFIRMED", "PAID", "DRAFT").contains(status)) {
-            throw new BizException("非法的薪酬状态：" + status);
-        }
-        if ("PAID".equals(status) && !"CONFIRMED".equals(r.getStatus())) {
-            throw new BizException("请先确认再发放");
-        }
+        if (Objects.equals(status, r.getStatus())) return;
+        boolean allowed = ("CALCULATED".equals(r.getStatus()) && "CONFIRMED".equals(status))
+                || ("CONFIRMED".equals(r.getStatus()) && "PAID".equals(status));
+        if (!allowed) throw new BizException(409, "薪酬只能从已核算到已确认，再到已发放，不能跳过或回退");
         r.setStatus(status);
+        if ("PAID".equals(status)) r.setPayDate(LocalDate.now());
+        r.setOperatorId(SecurityUtil.currentUser().id());
         r.setUpdatedAt(LocalDateTime.now());
         payrollRepository.save(r);
     }

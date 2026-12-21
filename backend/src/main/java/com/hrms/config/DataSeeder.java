@@ -475,24 +475,21 @@ public class DataSeeder implements CommandLineRunner {
                 leaderByDept.put(e.getDepartment().getId(), e);
             }
         }
-        // 集团总部 leader = CEO
         for (Employee e : employees) {
-            if (e.getDepartment() != null && e.getDepartment().getParentId() != null) {
-                Long parentId = e.getDepartment().getParentId();
-                Employee leader = leaderByDept.get(parentId);
-                Employee deptLeader = leaderByDept.get(e.getDepartment().getId());
-                if (!e.equals(deptLeader)) {
-                    e.setManagerId(deptLeader != null ? deptLeader.getId() : (leader != null ? leader.getId() : null));
-                }
-            } else {
+            Department dept = e.getDepartment();
+            if (dept == null || dept.getParentId() == null) {
+                // 顶层部门（集团总部）高管无上级
                 e.setManagerId(null);
+                continue;
             }
-        }
-        // 中心 leader 的 manager 是集团高管
-        for (Employee e : employees) {
-            if (e.getDepartment() != null && e.getDepartment().getParentId() == null) {
-                // 集团总部员工互为管理，CEO 无上级
-                e.setManagerId(null);
+            Employee deptLeader = leaderByDept.get(dept.getId());
+            Employee parentLeader = leaderByDept.get(dept.getParentId());
+            if (e.equals(deptLeader)) {
+                // 部门负责人向父部门负责人汇报，管理链必须连续，否则子部门会脱离上级的数据范围
+                e.setManagerId(parentLeader != null && !parentLeader.equals(e) ? parentLeader.getId() : null);
+            } else {
+                e.setManagerId(deptLeader != null ? deptLeader.getId()
+                        : (parentLeader != null ? parentLeader.getId() : null));
             }
         }
     }
@@ -551,21 +548,40 @@ public class DataSeeder implements CommandLineRunner {
 
     // ================== 账号 ==================
     private void seedUsers(Map<Long, Employee> empMap) {
-        // 找一个在职员工做自助账号
-        Employee staff = empMap.values().stream()
-                .filter(e -> "ACTIVE".equals(e.getStatus()))
+        // 主管账号必须绑定「有下属的部门负责人」：绑定无下属的顶层高管会让数据范围只剩自己，
+        // 组织树、员工列表等按管理链过滤的页面就会全部显示 0 人
+        Set<Long> hasSubordinates = empMap.values().stream()
+                .map(Employee::getManagerId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<Employee> leaders = empMap.values().stream()
+                .filter(e -> hasSubordinates.contains(e.getId()) && !"LEFT".equals(e.getStatus()))
+                .sorted(Comparator.comparing(Employee::getId))
+                .collect(Collectors.toList());
+        Employee techLeader = leaders.stream()
+                .filter(e -> e.getDepartment() != null && "技术中心".equals(e.getDepartment().getName()))
+                .findFirst().orElse(leaders.isEmpty() ? null : leaders.get(0));
+        Employee salesLeader = leaders.stream()
+                .filter(e -> e.getDepartment() != null && "销售中心".equals(e.getDepartment().getName()))
                 .findFirst().orElse(null);
-        // 部门 leader 做 manager 账号
-        List<Employee> managers = empMap.values().stream()
-                .filter(e -> e.getManagerId() == null && !"LEFT".equals(e.getStatus()))
-                .limit(3).collect(Collectors.toList());
+        if (salesLeader == null || (techLeader != null && salesLeader.getId().equals(techLeader.getId()))) {
+            salesLeader = leaders.stream()
+                    .filter(e -> techLeader == null || !e.getId().equals(techLeader.getId()))
+                    .findFirst().orElse(null);
+        }
+        // 自助账号绑定在职、有上级、且不是任何人的主管的普通员工，避免与主管账号重复绑定同一档案
+        final Employee m1 = techLeader;
+        final Employee m2 = salesLeader;
+        Employee staff = empMap.values().stream()
+                .filter(e -> "ACTIVE".equals(e.getStatus()) && e.getManagerId() != null && !hasSubordinates.contains(e.getId()))
+                .filter(e -> (m1 == null || !e.getId().equals(m1.getId())) && (m2 == null || !e.getId().equals(m2.getId())))
+                .sorted(Comparator.comparing(Employee::getId))
+                .findFirst().orElse(null);
 
         List<User> users = new ArrayList<>();
         users.add(buildUser("admin", "系统管理员", "ADMIN", null));
         users.add(buildUser("hr", "HR专员-小李", "HR", null));
-        users.add(buildUser("manager1", "技术总监-王经理", "MANAGER", managers.isEmpty() ? null : managers.get(0).getId()));
+        users.add(buildUser("manager1", "技术总监-王经理", "MANAGER", m1 == null ? null : m1.getId()));
         if (staff != null) users.add(buildUser("employee1", staff.getName(), "EMPLOYEE", staff.getId()));
-        users.add(buildUser("manager2", "销售总监-张总", "MANAGER", managers.size() > 1 ? managers.get(1).getId() : null));
+        users.add(buildUser("manager2", "销售总监-张总", "MANAGER", m2 == null ? null : m2.getId()));
         userRepository.saveAll(users);
     }
 

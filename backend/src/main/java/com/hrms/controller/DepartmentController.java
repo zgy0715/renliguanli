@@ -54,9 +54,13 @@ public class DepartmentController {
             }
         }
 
+        // 非全量数据范围（主管）只返回其管理链内有成员的部门子树，
+        // 否则会把无权查看的部门全部显示成「0人」，让用户误以为公司没员工
+        List<Department> visible = visibleFor(scope, all, totalCounts);
+
         Map<Long, Map<String, Object>> nodeMap = new LinkedHashMap<>();
         Map<String, Object> root = null;
-        for (Department d : all) {
+        for (Department d : visible) {
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("id", d.getId());
             node.put("name", d.getName());
@@ -79,7 +83,7 @@ public class DepartmentController {
             nodeMap.put(d.getId(), node);
             if (d.getParentId() == null) root = node;
         }
-        for (Department d : all) {
+        for (Department d : visible) {
             Map<String, Object> node = nodeMap.get(d.getId());
             if (d.getParentId() != null && nodeMap.containsKey(d.getParentId())) {
                 @SuppressWarnings("unchecked")
@@ -88,6 +92,23 @@ public class DepartmentController {
             }
         }
         return ApiResponse.ok(root == null ? List.of() : List.of(root));
+    }
+
+    /** 全量角色返回完整组织树；主管只保留有数据范围内成员的部门及其祖先链 */
+    private List<Department> visibleFor(DataScopeService.Scope scope, List<Department> all,
+                                        Map<Long, Long> totalCounts) {
+        if (scope.allowsAll()) return all;
+        Map<Long, Department> byId = all.stream().collect(Collectors.toMap(Department::getId, d -> d));
+        Set<Long> keep = new HashSet<>();
+        for (Department d : all) {
+            if (totalCounts.getOrDefault(d.getId(), 0L) <= 0) continue;
+            Long id = d.getId();
+            while (id != null && keep.add(id)) {
+                Department node = byId.get(id);
+                id = node == null ? null : node.getParentId();
+            }
+        }
+        return all.stream().filter(d -> keep.contains(d.getId())).collect(Collectors.toList());
     }
 
     private int depthOf(Department d, List<Department> all) {
